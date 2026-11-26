@@ -201,6 +201,7 @@ class Factura(Base):
     # Relación para obtener el bar y el administrador de la factura
     bar_rel = relationship("Bar", back_populates="facturas")
     administrador_rel = relationship("Administrador", back_populates="facturas")
+    tipo = Column(String(30), default="cierre_caja", nullable=False)  # 'cierre_caja' o 'venta_1x1'
 
 
 # DETALLE DE CADA PRODUCTO EN LA FACTURA
@@ -297,3 +298,51 @@ class DetalleFacturaInventario(Base):
 
     factura_inventario = relationship("FacturaInventario", back_populates="detalles")
     producto = relationship("Producto")
+
+
+# ====================== VENTA 1x1 (SISTEMA INDEPENDIENTE) ======================
+
+class TurnoVenta(Base):
+    __tablename__ = "turnos_venta"
+
+    id = Column(Integer, primary_key=True, index=True)
+    bar_id = Column(Integer, ForeignKey("bares.id"), nullable=False)
+    administrador_id = Column(Integer, ForeignKey("administradores.id"), nullable=False)
+    fecha_inicio = Column(DateTime(timezone=True), nullable=False)
+    fecha_fin = Column(DateTime(timezone=True), nullable=True)
+    total_ingresos = Column(Float, default=0.0)
+    total_efectivo = Column(Float, default=0.0)
+    total_transferencia = Column(Float, default=0.0)
+    total_gastos = Column(Float, default=0.0)
+    total_neto = Column(Float, default=0.0)
+    estado = Column(String(20), default="abierto")  # abierto / cerrado
+
+    ventas = relationship("VentaDetalle", back_populates="turno", cascade="all, delete-orphan")
+    gastos = relationship("GastoTurno", back_populates="turno", cascade="all, delete-orphan")
+
+
+class VentaDetalle(Base):
+    __tablename__ = "ventas_detalle"
+
+    id = Column(Integer, primary_key=True, index=True)
+    turno_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    producto_id = Column(Integer, ForeignKey("productos.id"), nullable=False)
+    nombre_producto = Column(String(100), nullable=False)
+    precio_unitario = Column(Float, nullable=False)
+    cantidad = Column(Integer, nullable=False)
+    subtotal = Column(Float, nullable=False)
+    metodo_pago = Column(String(20), nullable=False)  # efectivo / transferencia
+    fecha = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
+
+    turno = relationship("TurnoVenta", back_populates="ventas")
+
+
+class GastoTurno(Base):
+    __tablename__ = "gastos_turno"
+
+    id = Column(Integer, primary_key=True, index=True)
+    turno_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    concepto = Column(String(100), nullable=False)
+    precio = Column(Float, nullable=False)
+
+    turno = relationship("TurnoVenta", back_populates="gastos")

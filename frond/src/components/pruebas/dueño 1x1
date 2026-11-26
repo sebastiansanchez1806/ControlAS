@@ -1,0 +1,731 @@
+<template>
+  <div class="dueno">
+    <!-- Header -->
+    <header class="header">
+      <button type="button" class="btn-icono" @click="volver" aria-label="Volver">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg>
+      </button>
+
+      <div class="titulo-header">
+        <span class="subtitulo">Panel del dueño</span>
+        <h1 class="titulo-principal">Control de ventas</h1>
+      </div>
+
+      <button
+        type="button"
+        class="btn-icono btn-actualizar"
+        :class="{ girando }"
+        @click="actualizarVisita"
+        aria-label="Actualizar datos"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+          <path d="M20 4v7h-7" />
+        </svg>
+      </button>
+    </header>
+
+    <main class="contenedor">
+      <!-- Resumen -->
+      <section class="resumen" aria-label="Resumen de venta">
+        <p class="resumen-label">Venta actual</p>
+        <p class="resumen-valor">
+          <span class="moneda">$</span>{{ formatearMoneda(ventaTotal) }}
+        </p>
+        <p class="resumen-fecha">Consultado el {{ formatearFechaHora(horaVisita) }}</p>
+
+        <div
+          class="barra-metodos"
+          role="img"
+          :aria-label="`Efectivo ${pctEfectivo}%, transferencia ${100 - pctEfectivo}%`"
+        >
+          <span class="tramo tramo-efectivo" :style="{ width: pctEfectivo + '%' }"></span>
+          <span class="tramo tramo-transf"></span>
+        </div>
+
+        <div class="metodos">
+          <div class="metodo">
+            <span class="punto punto-efectivo"></span>
+            <div>
+              <span class="metodo-nombre">Efectivo</span>
+              <strong class="metodo-valor">$ {{ formatearMoneda(totalEfectivo) }}</strong>
+            </div>
+          </div>
+          <div class="metodo">
+            <span class="punto punto-transf"></span>
+            <div>
+              <span class="metodo-nombre">Transferencia</span>
+              <strong class="metodo-valor">$ {{ formatearMoneda(totalTransferencia) }}</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Buscador -->
+      <div class="buscador">
+        <svg class="buscador-icono" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5" />
+        </svg>
+        <input
+          v-model="busqueda"
+          type="search"
+          class="input-buscador"
+          placeholder="Buscar producto"
+          aria-label="Buscar producto"
+          autocomplete="off"
+        />
+      </div>
+
+      <!-- Productos -->
+      <section class="panel" aria-labelledby="titulo-productos">
+        <div class="panel-cabecera">
+          <h2 id="titulo-productos">Vendido por producto</h2>
+          <span class="panel-sub">{{ resumenVisibles.length }} de {{ resumenFiltrado.length }}</span>
+        </div>
+
+        <ul v-if="resumenVisibles.length > 0" class="lista">
+          <li v-for="item in resumenVisibles" :key="item.nombre" class="fila">
+            <span class="fila-rank" :class="{ top: item.puesto <= 3 }">{{ item.puesto }}</span>
+            <img :src="item.imagen" :alt="item.nombre" class="fila-img" loading="lazy" decoding="async" />
+            <div class="fila-info">
+              <strong class="fila-nombre">{{ item.nombre }}</strong>
+              <span class="fila-barra" aria-hidden="true">
+                <span class="fila-barra-fill" :style="{ width: porcentajeDe(item) + '%' }"></span>
+              </span>
+            </div>
+            <span class="fila-cant">
+              <strong>{{ item.cantidadVendida }}</strong>
+              <small>vendidos</small>
+            </span>
+          </li>
+        </ul>
+
+        <p v-else class="vacio">
+          Ningún producto coincide con “{{ busqueda }}”. Prueba con otro nombre.
+        </p>
+
+        <div
+          v-if="hayMasPorCargar"
+          ref="centinela"
+          class="cargando"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="spinner" aria-hidden="true"></span>
+          Cargando más productos…
+        </div>
+      </section>
+    </main>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+
+// Imágenes de referencia
+const imgCerveza = 'https://static.vecteezy.com/system/resources/previews/081/679/964/non_2x/cold-brown-beer-bottle-covered-in-condensation-drops-at-pub-bar-photo.jpeg';
+const imgCigarrillos = 'https://carulla.vtexassets.com/arquivos/ids/27286704/Cigarrillo-Blanco-ROTHMANS-10-und-1460167_a.jpg?v=639294075741000000';
+const imgLicor = 'https://www.faragulla.com/wp-content/uploads/La-10-botellas-con-las-que-empezar-tu-bar-en-casa-por-Faragulla-02.jpg';
+const imgShot = 'https://http2.mlstatic.com/D_NQ_NP_965958-MCO97210319298_112025-O.webp';
+
+const horaVisita = ref(new Date());
+const girando = ref(false);
+
+const actualizarVisita = () => {
+  horaVisita.value = new Date();
+  girando.value = true;
+  setTimeout(() => (girando.value = false), 600);
+};
+
+onMounted(() => {
+  horaVisita.value = new Date();
+});
+
+const ahora = Date.now();
+const ventasRealizadas = ref([
+  { id: 101, hora: new Date(ahora - 110 * 60 * 1000), producto: 'Cerveza Coronita', imagen: imgCerveza, cantidad: 14, total: 70000, metodoPago: 'efectivo' },
+  { id: 102, hora: new Date(ahora - 85 * 60 * 1000), producto: 'Media Aguardiente Antioqueño', imagen: imgLicor, cantidad: 4, total: 140000, metodoPago: 'transferencia' },
+  { id: 103, hora: new Date(ahora - 60 * 60 * 1000), producto: 'Cerveza Poker / Águila', imagen: imgCerveza, cantidad: 18, total: 81000, metodoPago: 'efectivo' },
+  { id: 104, hora: new Date(ahora - 40 * 60 * 1000), producto: 'Cigarrillos', imagen: imgCigarrillos, cantidad: 16, total: 32000, metodoPago: 'efectivo' },
+  { id: 105, hora: new Date(ahora - 20 * 60 * 1000), producto: 'Shot de Tequila / Jäger', imagen: imgShot, cantidad: 15, total: 150000, metodoPago: 'transferencia' },
+  { id: 106, hora: new Date(ahora - 8 * 60 * 1000), producto: 'Media Ron Viejo de Caldas', imagen: imgLicor, cantidad: 2, total: 76000, metodoPago: 'transferencia' },
+  { id: 107, hora: new Date(ahora - 5 * 60 * 1000), producto: 'Club Colombia Dorada', imagen: imgCerveza, cantidad: 9, total: 49500, metodoPago: 'efectivo' },
+  { id: 108, hora: new Date(ahora - 2 * 60 * 1000), producto: 'Gatorade / Agua', imagen: imgCerveza, cantidad: 6, total: 24000, metodoPago: 'transferencia' }
+]);
+
+const busqueda = ref('');
+const tamanoLote = 5;
+const limiteVisible = ref(tamanoLote);
+
+const totalEfectivo = computed(() =>
+  ventasRealizadas.value
+    .filter(v => v.metodoPago === 'efectivo')
+    .reduce((suma, v) => suma + v.total, 0)
+);
+
+const totalTransferencia = computed(() =>
+  ventasRealizadas.value
+    .filter(v => v.metodoPago === 'transferencia')
+    .reduce((suma, v) => suma + v.total, 0)
+);
+
+const ventaTotal = computed(() => totalEfectivo.value + totalTransferencia.value);
+
+const pctEfectivo = computed(() =>
+  ventaTotal.value ? Math.round((totalEfectivo.value / ventaTotal.value) * 100) : 0
+);
+
+const resumenPorProducto = computed(() => {
+  const mapa = {};
+  for (const venta of ventasRealizadas.value) {
+    if (!mapa[venta.producto]) {
+      mapa[venta.producto] = { nombre: venta.producto, imagen: venta.imagen, cantidadVendida: 0 };
+    }
+    mapa[venta.producto].cantidadVendida += venta.cantidad;
+  }
+  // Puesto real (1 = el más vendido), pero la lista va del menos al más vendido
+  return Object.values(mapa)
+    .sort((a, b) => b.cantidadVendida - a.cantidadVendida)
+    .map((item, i) => ({ ...item, puesto: i + 1 }))
+    .reverse();
+});
+
+const maxVendido = computed(
+  () => resumenPorProducto.value[resumenPorProducto.value.length - 1]?.cantidadVendida || 1
+);
+const porcentajeDe = (item) => Math.max(6, Math.round((item.cantidadVendida / maxVendido.value) * 100));
+
+const resumenFiltrado = computed(() => {
+  const q = busqueda.value.toLowerCase().trim();
+  if (!q) return resumenPorProducto.value;
+  return resumenPorProducto.value.filter(item => item.nombre.toLowerCase().includes(q));
+});
+
+const resumenVisibles = computed(() => resumenFiltrado.value.slice(0, limiteVisible.value));
+const hayMasPorCargar = computed(() => limiteVisible.value < resumenFiltrado.value.length);
+
+// Scroll infinito: al acercarse al final de la lista se carga el siguiente lote
+const centinela = ref(null);
+let observador = null;
+let cargandoLote = false;
+
+const cargarMas = () => {
+  if (cargandoLote || !hayMasPorCargar.value) return;
+  cargandoLote = true;
+  setTimeout(() => {
+    limiteVisible.value += tamanoLote;
+    cargandoLote = false;
+  }, 350);
+};
+
+const observar = () => {
+  observador?.disconnect();
+  if (!centinela.value) return;
+  observador = new IntersectionObserver(
+    (entradas) => {
+      if (entradas[0].isIntersecting) cargarMas();
+    },
+    { rootMargin: '0px 0px 200px 0px' }
+  );
+  observador.observe(centinela.value);
+};
+
+// Re-observa tras cada lote: si el centinela sigue visible, carga el siguiente
+watch([centinela, limiteVisible], () => nextTick(observar), { flush: 'post' });
+
+onBeforeUnmount(() => observador?.disconnect());
+
+watch(busqueda, () => {
+  limiteVisible.value = tamanoLote;
+});
+
+watch(ventasRealizadas, actualizarVisita, { deep: true });
+
+const formatearMoneda = (valor) => new Intl.NumberFormat('es-CO').format(valor);
+
+const formatearFechaHora = (d) =>
+  d
+    ? new Intl.DateTimeFormat('es-CO', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      }).format(d)
+    : '—';
+
+const volver = () => {
+  console.log('Volviendo a la pantalla anterior...');
+};
+</script>
+
+<style scoped>
+.dueno {
+  --bg: #0b0a0c;
+  --superficie: #161418;
+  --superficie-2: #1f1c22;
+  --borde: #2c2830;
+  --texto: #f7f4f8;
+  --texto-suave: #a39ca8;
+  --rosa: #ff2a85;
+  --rosa-claro: #ff7ab5;
+  --azul: #5b9bff;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  background:
+    radial-gradient(700px 380px at 90% -8%, rgba(255, 42, 133, 0.16), transparent 60%),
+    radial-gradient(600px 320px at 0% 0%, rgba(91, 155, 255, 0.10), transparent 55%),
+    var(--bg);
+  color: var(--texto);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  padding-bottom: max(32px, env(safe-area-inset-bottom));
+  -webkit-text-size-adjust: 100%;
+}
+
+.dueno *,
+.dueno *::before,
+.dueno *::after {
+  box-sizing: border-box;
+}
+
+.dueno button,
+.dueno input {
+  font-family: inherit;
+}
+
+.dueno :focus-visible {
+  outline: 2px solid var(--rosa-claro);
+  outline-offset: 2px;
+}
+
+/* ---------- Header ---------- */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  background: rgba(11, 10, 12, 0.82);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--borde);
+}
+
+.btn-icono {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  color: var(--texto);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-icono:active {
+  transform: scale(0.94);
+}
+
+.btn-icono svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-actualizar {
+  color: var(--rosa-claro);
+  border-color: rgba(255, 42, 133, 0.5);
+}
+
+.btn-actualizar.girando svg {
+  animation: girar 0.6s ease;
+}
+
+@keyframes girar {
+  to { transform: rotate(360deg); }
+}
+
+.titulo-header {
+  min-width: 0;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.subtitulo {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--rosa-claro);
+}
+
+.titulo-principal {
+  margin: 2px 0 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Layout ---------- */
+.contenedor {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---------- Resumen ---------- */
+.resumen {
+  padding: 20px 18px 18px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 42, 133, 0.45);
+  background:
+    radial-gradient(420px 200px at 100% 0%, rgba(255, 42, 133, 0.18), transparent 70%),
+    var(--superficie);
+}
+
+.resumen > p {
+  margin: 0;
+}
+
+.resumen-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.resumen-valor {
+  margin-top: 4px !important;
+  font-size: clamp(2.1rem, 11vw, 3.2rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.moneda {
+  margin-right: 6px;
+  font-size: 0.55em;
+  font-weight: 700;
+  color: var(--rosa-claro);
+  vertical-align: 0.28em;
+}
+
+.resumen-fecha {
+  margin-top: 6px !important;
+  font-size: 0.82rem;
+  color: var(--texto-suave);
+}
+
+.barra-metodos {
+  display: flex;
+  height: 10px;
+  margin-top: 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--azul);
+}
+
+.tramo-efectivo {
+  background: var(--rosa);
+  transition: width 0.5s ease;
+}
+
+.tramo-transf {
+  flex: 1;
+}
+
+.metodos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.metodo {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.punto {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+
+.punto-efectivo { background: var(--rosa); }
+.punto-transf { background: var(--azul); }
+
+.metodo-nombre {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+
+.metodo-valor {
+  display: block;
+  margin-top: 2px;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Buscador ---------- */
+.buscador {
+  position: relative;
+}
+
+.buscador-icono {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--texto-suave);
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.input-buscador {
+  width: 100%;
+  height: 50px;
+  padding: 0 16px 0 44px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 16px;
+  color: var(--texto);
+  font-size: 16px; /* evita el zoom automático en iOS */
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.input-buscador::placeholder {
+  color: var(--texto-suave);
+}
+
+.input-buscador:focus {
+  outline: none;
+  border-color: var(--rosa);
+  box-shadow: 0 0 0 3px rgba(255, 42, 133, 0.18);
+}
+
+/* ---------- Panel de productos ---------- */
+.panel {
+  padding: 16px 12px 12px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 24px;
+}
+
+.panel-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 6px 12px;
+}
+
+.panel-cabecera h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.panel-sub {
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+  white-space: nowrap;
+}
+
+.lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fila {
+  display: grid;
+  grid-template-columns: 22px 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: var(--superficie-2);
+  border-radius: 16px;
+}
+
+.fila-rank {
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--texto-suave);
+  font-variant-numeric: tabular-nums;
+}
+
+.fila-rank.top {
+  color: var(--rosa-claro);
+}
+
+.fila-img {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--borde);
+}
+
+.fila-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fila-nombre {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.fila-barra {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.fila-barra-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--rosa), var(--rosa-claro));
+  transition: width 0.5s ease;
+}
+
+.fila-cant {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+}
+
+.fila-cant strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--rosa-claro);
+  font-variant-numeric: tabular-nums;
+}
+
+.fila-cant small {
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: var(--texto-suave);
+}
+
+.cargando {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 56px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: var(--texto-suave);
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 42, 133, 0.25);
+  border-top-color: var(--rosa);
+  border-radius: 50%;
+  animation: girar 0.7s linear infinite;
+}
+
+.vacio {
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--texto-suave);
+  line-height: 1.5;
+}
+
+/* ---------- Pantallas pequeñas ---------- */
+@media (max-width: 360px) {
+  .fila {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .fila-rank {
+    display: none;
+  }
+  .fila-img {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ---------- Tablet y escritorio ---------- */
+@media (min-width: 640px) {
+  .header {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .contenedor {
+    padding: 24px;
+    gap: 18px;
+  }
+  .resumen {
+    padding: 28px;
+  }
+  .panel {
+    padding: 20px 16px 16px;
+  }
+  .fila {
+    padding: 12px 14px;
+    gap: 14px;
+  }
+  .fila-img {
+    width: 56px;
+    height: 56px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dueno * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>

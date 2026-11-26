@@ -2806,3 +2806,228 @@ async def websocket_endpoint(websocket: WebSocket, bar_id: int):
             await websocket.receive_text()
     except Exception:
         manager.disconnect(websocket, bar_id)
+
+
+
+
+# ====================== ENDPOINTS VENTA 1x1 ======================
+
+@router.post("/venta_1x1/iniciar_turno")
+def iniciar_turno(payload: dict, db: Session = Depends(get_db)):
+    turno = modelos.TurnoVenta(
+        bar_id=payload["bar_id"],
+        administrador_id=payload["administrador_id"],
+        fecha_inicio=datetime.now(COLOMBIA_TZ),
+        estado="abierto"
+    )
+    db.add(turno)
+    db.commit()
+    db.refresh(turno)
+    return {"turno_id": turno.id}
+
+@router.post("/venta_1x1/registrar_venta")
+def registrar_venta(payload: dict, db: Session = Depends(get_db)):
+    turno = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.id == payload["turno_id"]
+    ).first()
+    if not turno or turno.estado != "abierto":
+        raise HTTPException(status_code=400, detail="Turno no válido")
+
+    producto = db.query(modelos.Producto).filter(
+        modelos.Producto.id == payload["producto_id"]
+    ).first()
+    if not producto or producto.cantidad < payload["cantidad"]:
+        raise HTTPException(status_code=400, detail="Stock insuficiente")
+
+    venta = modelos.VentaDetalle(
+        turno_id=payload["turno_id"],
+        producto_id=payload["producto_id"],
+        nombre_producto=payload["nombre_producto"],
+        precio_unitario=payload["precio_unitario"],
+        cantidad=payload["cantidad"],
+        subtotal=payload["subtotal"],
+        metodo_pago=payload["metodo_pago"]
+    )
+    db.add(venta)
+
+    producto.cantidad -= payload["cantidad"]
+
+    if payload["metodo_pago"] == "efectivo":
+        turno.total_efectivo = (turno.total_efectivo or 0) + payload["subtotal"]
+    else:
+        turno.total_transferencia = (turno.total_transferencia or 0) + payload["subtotal"]
+    turno.total_ingresos = (turno.total_efectivo or 0) + (turno.total_transferencia or 0)
+
+    db.commit()
+    return {"ok": True, "stock_restante": producto.cantidad}
+@router.post("/venta_1x1/cerrar_turno")
+def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
+    """
+    payload:
+    {
+      "turno_id": int,
+      "total_ingresos": float,
+      "total_efectivo": float,
+      "total_transferencia": float,
+      "total_gastos": float,
+      "total_neto": float,
+      "gastos": [ {"concepto": str, "precio": float} ]
+    }
+    """
+    turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == payload["turno_id"]).first()
+    if not turno:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+
+    turno.fecha_fin = datetime.now(COLOMBIA_TZ)
+    turno.total_ingresos = payload["total_ingresos"]
+    turno.total_efectivo = payload["total_efectivo"]
+    turno.total_transferencia = payload["total_transferencia"]
+    turno.total_gastos = payload["total_gastos"]
+    turno.total_neto = payload["total_neto"]
+    turno.estado = "cerrado"
+
+    # Guardar gastos
+    for g in payload.get("gastos", []):
+        gasto = modelos.GastoTurno(
+            turno_id=turno.id,
+            concepto=g["concepto"],
+            precio=g["precio"]
+        )
+        db.add(gasto)
+
+    db.commit()
+    return {"ok": True, "mensaje": "Turno cerrado correctamente"}
+
+
+
+# ====================== VENTA 1x1 - MULTI DISPOSITIVO ======================
+
+@router.get("/venta_1x1/turno_abierto/{bar_id}/{administrador_id}")
+def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depends(get_db)):
+    turno = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.administrador_id == administrador_id,
+        modelos.TurnoVenta.estado == "abierto"
+    ).first()
+
+    if not turno:
+        return {"existe": False}
+
+    return {
+        "existe": True,
+        "turno_id": turno.id,
+        "fecha_inicio": turno.fecha_inicio.isoformat() if turno.fecha_inicio else None,
+        "total_efectivo": turno.total_efectivo or 0,
+        "total_transferencia": turno.total_transferencia or 0,
+        "ventas": [
+            {
+                "id": v.id,
+                "producto_id": v.producto_id,
+                "nombre_producto": v.nombre_producto,
+                "precio_unitario": v.precio_unitario,
+                "cantidad": v.cantidad,
+                "subtotal": v.subtotal,
+                "metodo_pago": v.metodo_pago
+            } for v in turno.ventas
+        ],
+        "gastos": [
+            {"id": g.id, "concepto": g.concepto, "precio": g.precio}
+            for g in turno.gastos
+        ]
+    }
+
+
+@router.post("/venta_1x1/agregar_gasto")
+def agregar_gasto_turno(payload: dict, db: Session = Depends(get_db)):
+    turno = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.id == payload["turno_id"]
+    ).first()
+    if not turno:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+
+    gasto = modelos.GastoTurno(
+        turno_id=payload["turno_id"],
+        concepto=payload["concepto"],
+        precio=payload["precio"]
+    )
+    db.add(gasto)
+    turno.total_gastos = (turno.total_gastos or 0) + payload["precio"]
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/venta_1x1/turno_abierto_bar/{bar_id}")
+def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
+    turno = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.estado == "abierto"
+    ).first()
+
+    if not turno:
+        return {"existe": False}
+
+    ventas_con_imagen = []
+    for v in turno.ventas:
+        producto = db.query(modelos.Producto).filter(modelos.Producto.id == v.producto_id).first()
+        ventas_con_imagen.append({
+            "id": v.id,
+            "producto_id": v.producto_id,
+            "nombre_producto": v.nombre_producto,
+            "cantidad": v.cantidad,
+            "subtotal": v.subtotal,
+            "metodo_pago": v.metodo_pago,
+            "precio_unitario": v.precio_unitario,
+            "imagen": producto.imagen if producto else None
+        })
+
+    return {
+        "existe": True,
+        "turno_id": turno.id,
+        "administrador_id": turno.administrador_id,
+        "fecha_inicio": turno.fecha_inicio.isoformat() if turno.fecha_inicio else None,
+        "total_efectivo": turno.total_efectivo or 0,
+        "total_transferencia": turno.total_transferencia or 0,
+        "total_ingresos": turno.total_ingresos or 0,
+        "total_gastos": turno.total_gastos or 0,
+        "ventas": ventas_con_imagen
+    }
+
+
+@router.get("/venta_1x1/turnos_cerrados/{bar_id}")
+def obtener_turnos_cerrados(bar_id: int, db: Session = Depends(get_db)):
+    turnos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.estado == "cerrado"
+    ).order_by(modelos.TurnoVenta.fecha_fin.desc()).all()
+
+    resultado = []
+    for t in turnos:
+        ventas_detalle = []
+        for v in t.ventas:
+            producto = db.query(modelos.Producto).filter(modelos.Producto.id == v.producto_id).first()
+            ventas_detalle.append({
+                "nombre": v.nombre_producto,
+                "cantidad": v.cantidad,
+                "subtotal": v.subtotal,
+                "precio_unitario": v.precio_unitario,
+                "metodo_pago": v.metodo_pago,
+                "imagen": producto.imagen if producto else None
+            })
+
+        resultado.append({
+            "id": t.id,
+            "fecha_inicio": t.fecha_inicio.isoformat() if t.fecha_inicio else None,
+            "fecha_fin": t.fecha_fin.isoformat() if t.fecha_fin else None,
+            "total_ingresos": t.total_ingresos or 0,
+            "total_efectivo": t.total_efectivo or 0,
+            "total_transferencia": t.total_transferencia or 0,
+            "total_gastos": t.total_gastos or 0,
+            "total_neto": t.total_neto or 0,
+            "ventas": ventas_detalle,
+            "gastos": [
+                {"concepto": g.concepto, "precio": g.precio}
+                for g in t.gastos
+            ]
+        })
+
+    return resultado

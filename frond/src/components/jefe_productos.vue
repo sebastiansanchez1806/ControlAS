@@ -2,6 +2,7 @@
   <div id="app">
     <header class="header">
       <div class="header-content">
+        
         <button class="back-button" @click="goBack">
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24" fill="none"
             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -9,6 +10,7 @@
           </svg>
           Volver
         </button>
+
 
         <div class="logo-section">
           <div class="logo-container">
@@ -28,6 +30,10 @@
             <span class="btn-icon">👥</span>
             <span class="btn-text">Administradores</span>
           </button>
+          <button class="nav-btn admin-btn" @click="irAControlVentas">
+  <span class="btn-icon">📊</span>
+  <span class="btn-text">Ventas en vivo</span>
+</button>
 
           <button class="nav-btn admin-btn" @click="irhistorial">
             <span>
@@ -526,6 +532,17 @@ export default {
         // Remueve el listener de scroll cuando el componente se destruye
         window.removeEventListener('scroll', handleScroll);
     });
+    const irAControlVentas = () => {
+  if (!activeBarStore.id) {
+    Swal.fire({
+      icon: 'warning',
+      title: 'Sin local',
+      text: 'No se pudo identificar el local activo.'
+    });
+    return;
+  }
+  router.push({ name: 'control_ventas', params: { barId: activeBarStore.id } });
+};
 
     // --- Lógica de filtrado y conteo (Modificada para usar la paginación solo cuando no hay búsqueda) ---
     const filteredProducts = computed(() => {
@@ -566,15 +583,43 @@ export default {
     // --- Funciones de UI y Lógica de formularios (Ligeramente modificadas) ---
 
     const handleImageUpload = (event) => {
-      const file = event.target.files[0];
-      if (file) {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          currentProduct.value.imagen = e.target.result;
-        };
-        reader.readAsDataURL(file);
+      const file = event.target.files[0]
+      if (!file) return
+
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        const img = new Image()
+        img.onload = () => {
+          const canvas = document.createElement('canvas')
+          const MAX_SIZE = 800
+          let width = img.width
+          let height = img.height
+
+          if (width > height) {
+            if (width > MAX_SIZE) {
+              height *= MAX_SIZE / width
+              width = MAX_SIZE
+          }
+        } else {
+        if (height > MAX_SIZE) {
+          width *= MAX_SIZE / height
+          height = MAX_SIZE
+        }
       }
-    };
+
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, width, height)
+
+      // Comprime a JPEG con calidad 0.7
+      const compressed = canvas.toDataURL('image/jpeg', 0.7)
+      currentProduct.value.imagen = compressed
+    }
+    img.src = e.target.result
+  }
+  reader.readAsDataURL(file)
+}
 
     const openAddProductModal = () => {
       currentProduct.value = {
@@ -824,6 +869,7 @@ export default {
       products,
       irhistorial,
       irAFacturas,
+      irAControlVentas,
       filteredProducts,
       soldOutCount,
       showAddProductModal,

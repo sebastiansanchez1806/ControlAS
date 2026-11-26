@@ -18,7 +18,8 @@ import Agregar_admin from '@/components/agregar_admin.vue';
 import Login_principal from '@/components/admin panel/login_principal.vue';
 import Home_admin_principal from '@/components/admin panel/home_admin_principal.vue';
 import Tareas_admin from '@/components/Tareas_admin.vue';
-
+import Venta1x1 from '@/components/venta_1x1.vue'
+import ControlVentasDueno from '@/components/control_ventas.vue'
 const routes = [
   { path: '/login', name: 'Login', component: LoginView },
   {
@@ -33,12 +34,24 @@ const routes = [
   props: true,  // Para que reciba barId como prop
   meta: { requiresGestorPrincipal: true }  // Solo accesible si estás logueado como gestor principal
 },
+{
+  path: '/control_ventas/:barId',
+  name: 'control_ventas',
+  component: ControlVentasDueno,
+  meta: { requiresAuth: true, requiresDueno: true }
+},
   {
     path: '/home_admin_principal',
     name: 'home_admin_principal',
     component: Home_admin_principal,
     meta: { requiresGestorPrincipal: true }
   },
+  {
+  path: '/venta_1x1',
+  name: 'venta_1x1',
+  component: Venta1x1,
+  meta: { requiresAuth: true, requiresAdmin: true }
+},
   { path: '/agregar_admin', name: 'agregar_admin', component: Agregar_admin },
   { path: '/femenino', name: 'femenino', component: Personal_femenino, meta: { requiresAuth: true, requiresDueno: true } },
   { path: '/jefe_productos', name: 'jefe_productos', component: Jefe_productos, meta: { requiresAuth: true, requiresDueno: true } },
