@@ -289,14 +289,15 @@
               <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
             </div>
 
+            <!-- Gastos (sin duplicados) -->
             <div class="bloque">
               <div class="bloque-cabecera">
                 <h3>Gastos</h3>
-                <span>{{ (turnoSeleccionado.gastos || []).length }}</span>
+                <span>{{ gastosUnicos.length }}</span>
               </div>
 
-              <ul v-if="(turnoSeleccionado.gastos || []).length" class="items">
-                <li v-for="(g, i) in turnoSeleccionado.gastos" :key="g.concepto + i" class="item-gasto">
+              <ul v-if="gastosUnicos.length" class="items">
+                <li v-for="(g, i) in gastosUnicos" :key="i" class="item-gasto">
                   <span class="item-nombre">{{ g.concepto }}</span>
                   <strong class="item-precio item-precio-gasto">− $ {{ formatearMoneda(g.precio) }}</strong>
                 </li>
@@ -463,6 +464,19 @@ const pctEfectivoDe = (t) => {
   return total ? Math.round((ef / total) * 100) : 0
 }
 
+// Gastos sin duplicados
+const gastosUnicos = computed(() => {
+  if (!turnoSeleccionado.value?.gastos) return []
+  const mapa = new Map()
+  for (const g of turnoSeleccionado.value.gastos) {
+    const clave = `${g.concepto}|${g.precio}`
+    if (!mapa.has(clave)) {
+      mapa.set(clave, g)
+    }
+  }
+  return Array.from(mapa.values())
+})
+
 const cargarDatos = async () => {
   if (!barId.value) return
   try {
@@ -565,7 +579,6 @@ onBeforeUnmount(() => {
   document.body.style.overflow = ''
 })
 </script>
-
 <style scoped>
 .dueno {
   --bg: #0b0a0c;
