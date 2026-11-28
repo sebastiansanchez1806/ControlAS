@@ -2160,7 +2160,42 @@ onUnmounted(() => {
     font-size: 15px;
   }
 }
+/* Botones más compactos en mobile - 2 por fila */
+@media (max-width: 640px) {
+  .actions-container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 0 12px;
+  }
 
+  .action-item {
+    width: 100%;
+  }
+
+  .btn-action {
+    min-height: 68px;
+    padding: 12px 8px;
+    border-radius: 16px;
+  }
+
+  .btn-content {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .btn-content svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .btn-content span {
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .btn-venta,
   .btn-venta::before,

@@ -28,37 +28,50 @@
     <main class="contenedor">
       <!-- Resumen -->
       <section class="resumen" aria-label="Resumen de venta">
-        <p class="resumen-label">Venta actual</p>
-        <p class="resumen-valor">
-          <span class="moneda">$</span>{{ formatearMoneda(ventaTotal) }}
-        </p>
-        <p class="resumen-fecha">Consultado el {{ formatearFechaHora(horaVisita) }}</p>
+        <template v-if="hayTurnoAbierto">
+          <p v-if="fechaInicio" class="resumen-fecha">
+            Inicio: {{ formatearFechaHora(fechaInicio) }}
+          </p>
+          <p class="resumen-label">Venta actual</p>
+          <p class="resumen-valor">
+            <span class="moneda">$</span>{{ formatearMoneda(ventaTotal) }}
+          </p>
+          <p class="resumen-fecha">Consultado el {{ formatearFechaHora(horaVisita) }}</p>
 
-        <div
-          class="barra-metodos"
-          role="img"
-          :aria-label="`Efectivo ${pctEfectivo}%, transferencia ${100 - pctEfectivo}%`"
-        >
-          <span class="tramo tramo-efectivo" :style="{ width: pctEfectivo + '%' }"></span>
-          <span class="tramo tramo-transf"></span>
-        </div>
+          <div
+            class="barra-metodos"
+            role="img"
+            :aria-label="`Efectivo ${pctEfectivo}%, transferencia ${100 - pctEfectivo}%`"
+          >
+            <span class="tramo tramo-efectivo" :style="{ width: pctEfectivo + '%' }"></span>
+            <span class="tramo tramo-transf"></span>
+          </div>
 
-        <div class="metodos">
-          <div class="metodo">
-            <span class="punto punto-efectivo"></span>
-            <div>
-              <span class="metodo-nombre">Efectivo</span>
-              <strong class="metodo-valor">$ {{ formatearMoneda(totalEfectivo) }}</strong>
+          <div class="metodos">
+            <div class="metodo">
+              <span class="punto punto-efectivo"></span>
+              <div>
+                <span class="metodo-nombre">Efectivo</span>
+                <strong class="metodo-valor">$ {{ formatearMoneda(totalEfectivo) }}</strong>
+              </div>
+            </div>
+            <div class="metodo">
+              <span class="punto punto-transf"></span>
+              <div>
+                <span class="metodo-nombre">Transferencia</span>
+                <strong class="metodo-valor">$ {{ formatearMoneda(totalTransferencia) }}</strong>
+              </div>
             </div>
           </div>
-          <div class="metodo">
-            <span class="punto punto-transf"></span>
-            <div>
-              <span class="metodo-nombre">Transferencia</span>
-              <strong class="metodo-valor">$ {{ formatearMoneda(totalTransferencia) }}</strong>
-            </div>
-          </div>
-        </div>
+        </template>
+
+        <template v-else>
+          <p class="resumen-label">Sin turno activo</p>
+          <p class="resumen-valor" style="font-size: 1.4rem; opacity: 0.7;">
+            Aún no hay ventas iniciadas
+          </p>
+          <p class="resumen-fecha">Cuando un administrador inicie un turno, aparecerá aquí.</p>
+        </template>
       </section>
 
       <!-- Acceso a facturas -->
@@ -135,13 +148,9 @@
       </section>
     </main>
 
-    <!-- ============ Hoja: lista de facturas ============ -->
+    <!-- Hoja: lista de facturas -->
     <Transition name="hoja">
-      <div
-        v-if="mostrarHistorial"
-        class="hoja-fondo"
-        @click.self="cerrarHistorial"
-      >
+      <div v-if="mostrarHistorial" class="hoja-fondo" @click.self="cerrarHistorial">
         <section class="hoja" role="dialog" aria-modal="true" aria-labelledby="titulo-historial">
           <span class="hoja-agarre" aria-hidden="true"></span>
 
@@ -159,28 +168,22 @@
           </header>
 
           <div class="hoja-cuerpo">
-            <!-- Cargando -->
             <div v-if="cargandoHistorial" class="estado" role="status" aria-live="polite">
               <span class="spinner spinner-grande" aria-hidden="true"></span>
               <p>Buscando tus facturas…</p>
             </div>
 
-            <!-- Error -->
             <div v-else-if="errorHistorial" class="estado">
               <p class="estado-titulo">No pudimos cargar las facturas</p>
               <p>Revisa tu conexión e inténtalo otra vez.</p>
-              <button type="button" class="btn-secundario" @click="cargarHistorial">
-                Reintentar
-              </button>
+              <button type="button" class="btn-secundario" @click="cargarHistorial">Reintentar</button>
             </div>
 
-            <!-- Vacío -->
             <div v-else-if="turnosCerrados.length === 0" class="estado">
               <p class="estado-titulo">Aún no hay facturas</p>
               <p>Cuando se cierre un turno, su factura aparecerá aquí.</p>
             </div>
 
-            <!-- Lista -->
             <ul v-else class="lista-facturas">
               <li v-for="turno in turnosCerrados" :key="turno.id">
                 <button type="button" class="factura-item" @click="verDetalle(turno)">
@@ -217,13 +220,9 @@
       </div>
     </Transition>
 
-    <!-- ============ Hoja: detalle de factura ============ -->
+    <!-- Hoja: detalle de factura -->
     <Transition name="hoja">
-      <div
-        v-if="turnoSeleccionado"
-        class="hoja-fondo hoja-fondo-detalle"
-        @click.self="cerrarDetalle"
-      >
+      <div v-if="turnoSeleccionado" class="hoja-fondo hoja-fondo-detalle" @click.self="cerrarDetalle">
         <section class="hoja" role="dialog" aria-modal="true" aria-labelledby="titulo-detalle">
           <span class="hoja-agarre" aria-hidden="true"></span>
 
@@ -242,7 +241,6 @@
           </header>
 
           <div class="hoja-cuerpo">
-            <!-- Neto -->
             <div class="neto">
               <span class="neto-label">Neto del turno</span>
               <strong class="neto-valor">
@@ -254,7 +252,6 @@
               </span>
             </div>
 
-            <!-- Desglose -->
             <div class="desglose">
               <div class="desglose-item">
                 <span class="punto punto-efectivo"></span>
@@ -273,7 +270,6 @@
               </div>
             </div>
 
-            <!-- Productos -->
             <div class="bloque">
               <div class="bloque-cabecera">
                 <h3>Productos vendidos</h3>
@@ -281,11 +277,7 @@
               </div>
 
               <ul v-if="(turnoSeleccionado.ventas || []).length" class="items">
-                <li
-                  v-for="(item, i) in turnoSeleccionado.ventas"
-                  :key="item.nombre + i"
-                  class="item-venta"
-                >
+                <li v-for="(item, i) in turnoSeleccionado.ventas" :key="item.nombre + i" class="item-venta">
                   <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
                   <span class="item-info">
                     <strong class="item-nombre">{{ item.nombre }}</strong>
@@ -297,7 +289,6 @@
               <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
             </div>
 
-            <!-- Gastos -->
             <div class="bloque">
               <div class="bloque-cabecera">
                 <h3>Gastos</h3>
@@ -305,11 +296,7 @@
               </div>
 
               <ul v-if="(turnoSeleccionado.gastos || []).length" class="items">
-                <li
-                  v-for="(g, i) in turnoSeleccionado.gastos"
-                  :key="g.concepto + i"
-                  class="item-gasto"
-                >
+                <li v-for="(g, i) in turnoSeleccionado.gastos" :key="g.concepto + i" class="item-gasto">
                   <span class="item-nombre">{{ g.concepto }}</span>
                   <strong class="item-precio item-precio-gasto">− $ {{ formatearMoneda(g.precio) }}</strong>
                 </li>
@@ -350,6 +337,8 @@ const cargando = ref(true)
 const ventasRealizadas = ref([])
 const totalEfectivo = ref(0)
 const totalTransferencia = ref(0)
+const fechaInicio = ref(null)
+const hayTurnoAbierto = ref(false)
 
 const busqueda = ref('')
 const tamanoLote = 8
@@ -419,12 +408,8 @@ const observar = () => {
 }
 
 watch([centinela, limiteVisible], () => nextTick(observar), { flush: 'post' })
+watch(busqueda, () => { limiteVisible.value = tamanoLote })
 
-watch(busqueda, () => {
-  limiteVisible.value = tamanoLote
-})
-
-/* ---------- Formatos ---------- */
 const formatearMoneda = (valor) => new Intl.NumberFormat('es-CO').format(valor || 0)
 
 const formatearFechaHora = (d) =>
@@ -478,13 +463,14 @@ const pctEfectivoDe = (t) => {
   return total ? Math.round((ef / total) * 100) : 0
 }
 
-/* ---------- Datos del turno actual ---------- */
 const cargarDatos = async () => {
   if (!barId.value) return
   try {
     cargando.value = true
     const res = await axios.get(`${API_BASE_URL}/venta_1x1/turno_abierto_bar/${barId.value}`)
     if (res.data.existe) {
+      hayTurnoAbierto.value = true
+      fechaInicio.value = res.data.fecha_inicio ? new Date(res.data.fecha_inicio) : null
       totalEfectivo.value = res.data.total_efectivo || 0
       totalTransferencia.value = res.data.total_transferencia || 0
       ventasRealizadas.value = (res.data.ventas || []).map(v => ({
@@ -496,6 +482,8 @@ const cargarDatos = async () => {
         metodoPago: v.metodo_pago
       }))
     } else {
+      hayTurnoAbierto.value = false
+      fechaInicio.value = null
       totalEfectivo.value = 0
       totalTransferencia.value = 0
       ventasRealizadas.value = []
@@ -503,6 +491,7 @@ const cargarDatos = async () => {
     horaVisita.value = new Date()
   } catch (e) {
     console.error('Error cargando turno del bar:', e)
+    hayTurnoAbierto.value = false
   } finally {
     cargando.value = false
   }
@@ -518,7 +507,6 @@ const volver = () => {
   router.back()
 }
 
-/* ---------- Historial de facturas ---------- */
 const mostrarHistorial = ref(false)
 const cargandoHistorial = ref(false)
 const errorHistorial = ref(false)
@@ -533,7 +521,6 @@ const cargarHistorial = async () => {
   try {
     const res = await axios.get(`${API_BASE_URL}/venta_1x1/turnos_cerrados/${barId.value}`)
     const lista = Array.isArray(res.data) ? res.data : []
-    // Más recientes primero
     turnosCerrados.value = [...lista].sort(
       (a, b) => new Date(b.fecha_fin) - new Date(a.fecha_fin)
     )
@@ -557,12 +544,10 @@ const cerrarDetalle = () => {
   turnoSeleccionado.value = null
 }
 
-/* Bloquea el scroll del fondo mientras hay una hoja abierta */
 watch([mostrarHistorial, turnoSeleccionado], ([hist, det]) => {
   document.body.style.overflow = hist || det ? 'hidden' : ''
 })
 
-/* Escape cierra la hoja de arriba */
 const alTeclear = (e) => {
   if (e.key !== 'Escape') return
   if (turnoSeleccionado.value) cerrarDetalle()
@@ -1590,6 +1575,7 @@ onBeforeUnmount(() => {
 .hoja-leave-to {
   opacity: 0;
 }
+
 
 .hoja-enter-from .hoja,
 .hoja-leave-to .hoja {
