@@ -1,5 +1,11 @@
 <template>
   <div class="dueno">
+    <!-- Luces de fondo -->
+    <div class="fondo" aria-hidden="true">
+      <span class="orbe orbe-1"></span>
+      <span class="orbe orbe-2"></span>
+    </div>
+
     <!-- Header -->
     <header class="header">
       <button type="button" class="btn-icono" @click="volver" aria-label="Volver">
@@ -11,85 +17,136 @@
         <h1 class="titulo-principal">Control de ventas</h1>
       </div>
 
-      <button
-        type="button"
-        class="btn-icono btn-actualizar"
-        :class="{ girando }"
-        @click="actualizarVisita"
-        aria-label="Actualizar datos"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M20 11a8 8 0 1 0-2.3 5.7" />
-          <path d="M20 4v7h-7" />
-        </svg>
-      </button>
-    </header>
-
-    <main class="contenedor">
-      <!-- Resumen -->
-      <section class="resumen" aria-label="Resumen de venta">
-        <template v-if="hayTurnoAbierto">
-          <p v-if="fechaInicio" class="resumen-fecha">
-            Inicio: {{ formatearFechaHora(fechaInicio) }}
-          </p>
-          <p class="resumen-label">Venta actual</p>
-          <p class="resumen-valor">
-            <span class="moneda">$</span>{{ formatearMoneda(ventaTotal) }}
-          </p>
-          <p class="resumen-fecha">Consultado el {{ formatearFechaHora(horaVisita) }}</p>
-
-          <div
-            class="barra-metodos"
-            role="img"
-            :aria-label="`Efectivo ${pctEfectivo}%, transferencia ${100 - pctEfectivo}%`"
-          >
-            <span class="tramo tramo-efectivo" :style="{ width: pctEfectivo + '%' }"></span>
-            <span class="tramo tramo-transf"></span>
-          </div>
-
-          <div class="metodos">
-            <div class="metodo">
-              <span class="punto punto-efectivo"></span>
-              <div>
-                <span class="metodo-nombre">Efectivo</span>
-                <strong class="metodo-valor">$ {{ formatearMoneda(totalEfectivo) }}</strong>
-              </div>
-            </div>
-            <div class="metodo">
-              <span class="punto punto-transf"></span>
-              <div>
-                <span class="metodo-nombre">Transferencia</span>
-                <strong class="metodo-valor">$ {{ formatearMoneda(totalTransferencia) }}</strong>
-              </div>
-            </div>
-          </div>
-        </template>
-
-        <template v-else>
-          <p class="resumen-label">Sin turno activo</p>
-          <p class="resumen-valor" style="font-size: 1.4rem; opacity: 0.7;">
-            Aún no hay ventas iniciadas
-          </p>
-          <p class="resumen-fecha">Cuando un administrador inicie un turno, aparecerá aquí.</p>
-        </template>
-      </section>
-
-      <!-- Acceso a facturas -->
-      <button type="button" class="acceso-facturas" @click="cargarHistorial">
-        <span class="acceso-icono" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
+      <div class="acciones-header">
+        <button
+          type="button"
+          class="btn-facturas"
+          @click="cargarHistorial"
+          aria-label="Facturas generadas"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 3.5h12a1 1 0 0 1 1 1V21l-3-2-2 2-2-2-2 2-2-2-3 2V4.5a1 1 0 0 1 1-1z" />
             <path d="M9 8.5h6M9 12.5h6" />
           </svg>
-        </span>
-        <span class="acceso-textos">
-          <strong>Facturas generadas</strong>
-          <small>Revisa los turnos que ya cerraste</small>
-        </span>
-        <svg class="acceso-flecha" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9.5 5.5L16 12l-6.5 6.5" />
-        </svg>
-      </button>
+          <span class="btn-facturas-texto">Facturas</span>
+          <span v-if="turnosCerrados.length" class="btn-facturas-badge">{{ turnosCerrados.length }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn-icono btn-actualizar"
+          :class="{ girando }"
+          @click="actualizarVisita"
+          aria-label="Actualizar datos"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+            <path d="M20 4v7h-7" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="contenedor">
+      <!-- Error de carga -->
+      <div v-if="errorCarga" class="alerta" role="alert">
+        <span>No pudimos actualizar los datos. Revisa tu conexión.</span>
+        <button type="button" class="alerta-btn" @click="actualizarVisita">Reintentar</button>
+      </div>
+
+      <!-- Resumen -->
+      <section class="resumen" aria-label="Resumen de venta">
+        <!-- Cargando por primera vez -->
+        <template v-if="primeraCarga">
+          <div class="sk sk-linea sk-corta"></div>
+          <div class="sk sk-linea sk-grande"></div>
+          <div class="sk-chips">
+            <div class="sk sk-chip"></div>
+            <div class="sk sk-chip"></div>
+            <div class="sk sk-chip"></div>
+            <div class="sk sk-chip"></div>
+          </div>
+        </template>
+
+        <template v-else-if="hayTurnoAbierto">
+          <div class="resumen-top">
+            <span class="en-vivo"><span class="en-vivo-punto"></span>Turno en curso</span>
+            <span v-if="fechaInicio" class="resumen-fecha">Desde {{ formatearFechaHora(fechaInicio) }}</span>
+          </div>
+
+          <p class="resumen-label">Venta actual</p>
+          <p class="resumen-valor">
+            <span class="moneda">$</span>{{ formatearMoneda(ventaMostrada) }}
+          </p>
+
+          <!-- Datos clave -->
+          <div class="chips">
+            <div class="chip">
+              <span class="chip-valor">{{ unidadesTotales }}</span>
+              <span class="chip-label">Unidades</span>
+            </div>
+            <div class="chip">
+              <span class="chip-valor">{{ resumenPorProducto.length }}</span>
+              <span class="chip-label">Productos</span>
+            </div>
+            <div class="chip chip-gasto">
+              <span class="chip-valor">$ {{ formatearMoneda(totalGastosActual) }}</span>
+              <span class="chip-label">Gastos</span>
+            </div>
+            <div class="chip chip-neto">
+              <span class="chip-valor">$ {{ formatearMoneda(netoMostrado) }}</span>
+              <span class="chip-label">Neto parcial</span>
+            </div>
+          </div>
+
+          <!-- Gastos en tiempo real -->
+          <div v-if="gastosActuales.length > 0" class="gastos-actuales">
+            <div class="gastos-header">
+              <span class="punto punto-gasto"></span>
+              <strong>Gastos del turno</strong>
+              <span class="gastos-cuenta">{{ gastosActuales.length }}</span>
+              <span class="gastos-total">− $ {{ formatearMoneda(totalGastosActual) }}</span>
+            </div>
+
+            <TransitionGroup name="gasto" tag="ul" class="gastos-lista">
+              <li v-for="g in gastosVisiblesActuales" :key="g.id ?? g.concepto + g.precio">
+                <span class="gasto-concepto">{{ g.concepto }}</span>
+                <strong>− $ {{ formatearMoneda(g.precio) }}</strong>
+              </li>
+            </TransitionGroup>
+
+            <button
+              v-if="gastosActuales.length > LIMITE_GASTOS"
+              type="button"
+              class="ver-mas"
+              :aria-expanded="verTodosGastos"
+              @click="verTodosGastos = !verTodosGastos"
+            >
+              {{ verTodosGastos ? 'Ver menos' : `Ver ${gastosActuales.length - LIMITE_GASTOS} más` }}
+              <svg viewBox="0 0 24 24" aria-hidden="true" :class="{ abierto: verTodosGastos }">
+                <path d="M6 9.5l6 6 6-6" />
+              </svg>
+            </button>
+          </div>
+
+          <p class="resumen-fecha resumen-consulta">Actualizado a las {{ formatearHora(horaVisita) }}</p>
+        </template>
+
+        <template v-else>
+          <div class="sin-turno">
+            <span class="sin-turno-icono" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 7.5V12l3 2" />
+              </svg>
+            </span>
+            <p class="sin-turno-titulo">No hay turno activo</p>
+            <p class="sin-turno-texto">
+              Cuando un administrador inicie un turno, las ventas aparecerán aquí.
+            </p>
+          </div>
+        </template>
+      </section>
 
       <!-- Buscador -->
       <div class="buscador">
@@ -115,8 +172,14 @@
         </div>
 
         <ul v-if="resumenVisibles.length > 0" class="lista">
-          <li v-for="item in resumenVisibles" :key="item.nombre" class="fila">
-            <span class="fila-rank" :class="{ top: item.puesto <= 3 }">{{ item.puesto }}</span>
+          <li
+            v-for="(item, i) in resumenVisibles"
+            :key="item.nombre"
+            class="fila"
+            :class="{ 'fila-podio': item.puesto <= 3 && !busqueda }"
+            :style="{ '--i': i % tamanoLote }"
+          >
+            <span class="fila-rank" :class="'rank-' + (item.puesto <= 3 ? item.puesto : 'n')">{{ item.puesto }}</span>
             <img :src="item.imagen" :alt="item.nombre" class="fila-img" loading="lazy" decoding="async" />
             <div class="fila-info">
               <strong class="fila-nombre">{{ item.nombre }}</strong>
@@ -126,22 +189,17 @@
             </div>
             <span class="fila-cant">
               <strong>{{ item.cantidadVendida }}</strong>
-              <small>vendidos</small>
+              <small>{{ item.cantidadVendida === 1 ? 'vendido' : 'vendidos' }}</small>
             </span>
           </li>
         </ul>
 
-        <p v-else class="vacio">
+        <p v-else-if="busqueda" class="vacio">
           Ningún producto coincide con “{{ busqueda }}”. Prueba con otro nombre.
         </p>
+        <p v-else class="vacio">Todavía no hay productos vendidos en este turno.</p>
 
-        <div
-          v-if="hayMasPorCargar"
-          ref="centinela"
-          class="cargando"
-          role="status"
-          aria-live="polite"
-        >
+        <div v-if="hayMasPorCargar" ref="centinela" class="cargando" role="status" aria-live="polite">
           <span class="spinner" aria-hidden="true"></span>
           Cargando más productos…
         </div>
@@ -153,7 +211,6 @@
       <div v-if="mostrarHistorial" class="hoja-fondo" @click.self="cerrarHistorial">
         <section class="hoja" role="dialog" aria-modal="true" aria-labelledby="titulo-historial">
           <span class="hoja-agarre" aria-hidden="true"></span>
-
           <header class="hoja-cabecera">
             <div>
               <h2 id="titulo-historial">Facturas generadas</h2>
@@ -166,32 +223,27 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
             </button>
           </header>
-
           <div class="hoja-cuerpo">
             <div v-if="cargandoHistorial" class="estado" role="status" aria-live="polite">
               <span class="spinner spinner-grande" aria-hidden="true"></span>
               <p>Buscando tus facturas…</p>
             </div>
-
             <div v-else-if="errorHistorial" class="estado">
               <p class="estado-titulo">No pudimos cargar las facturas</p>
               <p>Revisa tu conexión e inténtalo otra vez.</p>
               <button type="button" class="btn-secundario" @click="cargarHistorial">Reintentar</button>
             </div>
-
             <div v-else-if="turnosCerrados.length === 0" class="estado">
               <p class="estado-titulo">Aún no hay facturas</p>
               <p>Cuando se cierre un turno, su factura aparecerá aquí.</p>
             </div>
-
             <ul v-else class="lista-facturas">
-              <li v-for="turno in turnosCerrados" :key="turno.id">
+              <li v-for="(turno, i) in turnosCerrados" :key="turno.id" :style="{ '--i': Math.min(i, 8) }" class="factura-li">
                 <button type="button" class="factura-item" @click="verDetalle(turno)">
                   <span class="factura-fecha" aria-hidden="true">
                     <strong>{{ diaDe(turno.fecha_fin) }}</strong>
                     <small>{{ mesDe(turno.fecha_fin) }}</small>
                   </span>
-
                   <span class="factura-centro">
                     <span class="factura-horas">
                       {{ horaDe(turno.fecha_inicio) }} – {{ horaDe(turno.fecha_fin) }}
@@ -199,16 +251,11 @@
                     <span v-if="duracionDe(turno)" class="factura-duracion">
                       {{ duracionDe(turno) }} de turno
                     </span>
-                    <span class="mini-barra" aria-hidden="true">
-                      <span class="mini-barra-fill" :style="{ width: pctEfectivoDe(turno) + '%' }"></span>
-                    </span>
                   </span>
-
                   <span class="factura-total">
                     <strong>$ {{ formatearMoneda(turno.total_ingresos) }}</strong>
                     <small>ingresos</small>
                   </span>
-
                   <svg class="factura-flecha" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M9.5 5.5L16 12l-6.5 6.5" />
                   </svg>
@@ -225,7 +272,6 @@
       <div v-if="turnoSeleccionado" class="hoja-fondo hoja-fondo-detalle" @click.self="cerrarDetalle">
         <section class="hoja" role="dialog" aria-modal="true" aria-labelledby="titulo-detalle">
           <span class="hoja-agarre" aria-hidden="true"></span>
-
           <header class="hoja-cabecera">
             <div>
               <h2 id="titulo-detalle">Factura de turno</h2>
@@ -239,7 +285,6 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
             </button>
           </header>
-
           <div class="hoja-cuerpo">
             <div class="neto">
               <span class="neto-label">Neto del turno</span>
@@ -247,37 +292,24 @@
                 <span class="moneda">$</span>{{ formatearMoneda(turnoSeleccionado.total_neto) }}
               </strong>
               <span class="neto-formula">
-                Ingresos $ {{ formatearMoneda(turnoSeleccionado.total_ingresos) }}
-                − Gastos $ {{ formatearMoneda(turnoSeleccionado.total_gastos) }}
+                <span>Ingresos $ {{ formatearMoneda(turnoSeleccionado.total_ingresos) }}</span>
+                <span class="neto-menos">−</span>
+                <span>Gastos $ {{ formatearMoneda(turnoSeleccionado.total_gastos) }}</span>
               </span>
-            </div>
-
-            <div class="desglose">
-              <div class="desglose-item">
-                <span class="punto punto-efectivo"></span>
-                <span class="desglose-nombre">Efectivo</span>
-                <strong>$ {{ formatearMoneda(turnoSeleccionado.total_efectivo) }}</strong>
-              </div>
-              <div class="desglose-item">
-                <span class="punto punto-transf"></span>
-                <span class="desglose-nombre">Transferencia</span>
-                <strong>$ {{ formatearMoneda(turnoSeleccionado.total_transferencia) }}</strong>
-              </div>
-              <div class="desglose-item">
-                <span class="punto punto-gasto"></span>
-                <span class="desglose-nombre">Gastos</span>
-                <strong>$ {{ formatearMoneda(turnoSeleccionado.total_gastos) }}</strong>
-              </div>
             </div>
 
             <div class="bloque">
               <div class="bloque-cabecera">
                 <h3>Productos vendidos</h3>
-                <span>{{ (turnoSeleccionado.ventas || []).length }}</span>
+                <span>{{ ventasDetalle.length }}</span>
               </div>
-
-              <ul v-if="(turnoSeleccionado.ventas || []).length" class="items">
-                <li v-for="(item, i) in turnoSeleccionado.ventas" :key="item.nombre + i" class="item-venta">
+              <ul v-if="ventasDetalle.length" class="items">
+                <li
+                  v-for="(item, i) in ventasDetalle"
+                  :key="item.nombre + i"
+                  class="item-venta"
+                  :style="{ '--i': Math.min(i, 8) }"
+                >
                   <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
                   <span class="item-info">
                     <strong class="item-nombre">{{ item.nombre }}</strong>
@@ -289,23 +321,36 @@
               <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
             </div>
 
-            <!-- Gastos (sin duplicados) -->
             <div class="bloque">
               <div class="bloque-cabecera">
                 <h3>Gastos</h3>
                 <span>{{ gastosUnicos.length }}</span>
               </div>
 
-              <ul v-if="gastosUnicos.length" class="items">
-                <li v-for="(g, i) in gastosUnicos" :key="i" class="item-gasto">
-                  <span class="item-nombre">{{ g.concepto }}</span>
-                  <strong class="item-precio item-precio-gasto">− $ {{ formatearMoneda(g.precio) }}</strong>
-                </li>
-              </ul>
+              <template v-if="gastosUnicos.length">
+                <TransitionGroup name="gasto" tag="ul" class="items">
+                  <li v-for="(g, i) in gastosVisiblesDetalle" :key="g.concepto + '|' + g.precio" class="item-gasto">
+                    <span class="item-nombre">{{ g.concepto }}</span>
+                    <strong class="item-precio item-precio-gasto">− $ {{ formatearMoneda(g.precio) }}</strong>
+                  </li>
+                </TransitionGroup>
+
+                <button
+                  v-if="gastosUnicos.length > LIMITE_GASTOS"
+                  type="button"
+                  class="ver-mas ver-mas-centro"
+                  :aria-expanded="verTodosGastosDetalle"
+                  @click="verTodosGastosDetalle = !verTodosGastosDetalle"
+                >
+                  {{ verTodosGastosDetalle ? 'Ver menos' : `Ver ${gastosUnicos.length - LIMITE_GASTOS} más` }}
+                  <svg viewBox="0 0 24 24" aria-hidden="true" :class="{ abierto: verTodosGastosDetalle }">
+                    <path d="M6 9.5l6 6 6-6" />
+                  </svg>
+                </button>
+              </template>
               <p v-else class="bloque-vacio">Sin gastos registrados.</p>
             </div>
           </div>
-
           <footer class="hoja-pie">
             <button type="button" class="btn-prim" @click="cerrarDetalle">Listo</button>
           </footer>
@@ -331,13 +376,14 @@ const IMG_VACIA =
 
 const barId = computed(() => route.params.barId || route.query.barId)
 
+/* ---------- Estado ---------- */
 const horaVisita = ref(new Date())
 const girando = ref(false)
-const cargando = ref(true)
-
+const primeraCarga = ref(true)
+const errorCarga = ref(false)
+const gastosActuales = ref([])
+const totalGastosActual = ref(0)
 const ventasRealizadas = ref([])
-const totalEfectivo = ref(0)
-const totalTransferencia = ref(0)
 const fechaInicio = ref(null)
 const hayTurnoAbierto = ref(false)
 
@@ -345,12 +391,60 @@ const busqueda = ref('')
 const tamanoLote = 8
 const limiteVisible = ref(tamanoLote)
 
-const ventaTotal = computed(() => totalEfectivo.value + totalTransferencia.value)
+/* Gastos: ver más / ver menos */
+const LIMITE_GASTOS = 3
+const verTodosGastos = ref(false)
+const verTodosGastosDetalle = ref(false)
 
-const pctEfectivo = computed(() =>
-  ventaTotal.value ? Math.round((totalEfectivo.value / ventaTotal.value) * 100) : 0
+const gastosVisiblesActuales = computed(() =>
+  verTodosGastos.value ? gastosActuales.value : gastosActuales.value.slice(0, LIMITE_GASTOS)
 )
 
+/* ---------- Totales ---------- */
+const ventaTotal = computed(() =>
+  ventasRealizadas.value.reduce((suma, v) => suma + (v.total || 0), 0)
+)
+
+const unidadesTotales = computed(() =>
+  ventasRealizadas.value.reduce((suma, v) => suma + (v.cantidad || 0), 0)
+)
+
+const netoParcial = computed(() => ventaTotal.value - (totalGastosActual.value || 0))
+
+/* ---------- Números animados (cuentan hasta el valor nuevo) ---------- */
+const prefiereMenosMovimiento = () =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+const crearContador = (fuente) => {
+  const mostrado = ref(0)
+  let raf = null
+  const animar = (hasta) => {
+    cancelAnimationFrame(raf)
+    const desde = mostrado.value
+    if (prefiereMenosMovimiento() || desde === hasta) {
+      mostrado.value = hasta
+      return
+    }
+    const duracion = 900
+    const t0 = performance.now()
+    const paso = (t) => {
+      const p = Math.min(1, (t - t0) / duracion)
+      const suave = 1 - Math.pow(1 - p, 3)
+      mostrado.value = Math.round(desde + (hasta - desde) * suave)
+      if (p < 1) raf = requestAnimationFrame(paso)
+    }
+    raf = requestAnimationFrame(paso)
+  }
+  watch(fuente, animar, { immediate: true })
+  return { mostrado, parar: () => cancelAnimationFrame(raf) }
+}
+
+const contadorVenta = crearContador(ventaTotal)
+const contadorNeto = crearContador(netoParcial)
+const ventaMostrada = contadorVenta.mostrado
+const netoMostrado = contadorNeto.mostrado
+
+/* ---------- Productos ---------- */
 const resumenPorProducto = computed(() => {
   const mapa = {}
   for (const venta of ventasRealizadas.value) {
@@ -363,26 +457,26 @@ const resumenPorProducto = computed(() => {
     }
     mapa[venta.producto].cantidadVendida += venta.cantidad
   }
+  // Más vendido primero (puesto 1 = el que más se vende)
   return Object.values(mapa)
     .sort((a, b) => b.cantidadVendida - a.cantidadVendida)
     .map((item, i) => ({ ...item, puesto: i + 1 }))
-    .reverse()
 })
 
-const maxVendido = computed(
-  () => resumenPorProducto.value[resumenPorProducto.value.length - 1]?.cantidadVendida || 1
-)
-const porcentajeDe = (item) => Math.max(6, Math.round((item.cantidadVendida / maxVendido.value) * 100))
+const maxVendido = computed(() => resumenPorProducto.value[0]?.cantidadVendida || 1)
+const porcentajeDe = (item) =>
+  Math.max(6, Math.round((item.cantidadVendida / maxVendido.value) * 100))
 
 const resumenFiltrado = computed(() => {
   const q = busqueda.value.toLowerCase().trim()
   if (!q) return resumenPorProducto.value
-  return resumenPorProducto.value.filter(item => item.nombre.toLowerCase().includes(q))
+  return resumenPorProducto.value.filter((item) => item.nombre.toLowerCase().includes(q))
 })
 
 const resumenVisibles = computed(() => resumenFiltrado.value.slice(0, limiteVisible.value))
 const hayMasPorCargar = computed(() => limiteVisible.value < resumenFiltrado.value.length)
 
+/* ---------- Scroll infinito ---------- */
 const centinela = ref(null)
 let observador = null
 let cargandoLote = false
@@ -409,8 +503,11 @@ const observar = () => {
 }
 
 watch([centinela, limiteVisible], () => nextTick(observar), { flush: 'post' })
-watch(busqueda, () => { limiteVisible.value = tamanoLote })
+watch(busqueda, () => {
+  limiteVisible.value = tamanoLote
+})
 
+/* ---------- Formatos ---------- */
 const formatearMoneda = (valor) => new Intl.NumberFormat('es-CO').format(valor || 0)
 
 const formatearFechaHora = (d) =>
@@ -422,6 +519,11 @@ const formatearFechaHora = (d) =>
         minute: '2-digit',
         hour12: true
       }).format(d)
+    : '—'
+
+const formatearHora = (d) =>
+  d && !isNaN(d)
+    ? new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
     : '—'
 
 const aFecha = (v) => {
@@ -439,12 +541,7 @@ const mesDe = (v) => {
   return d ? new Intl.DateTimeFormat('es-CO', { month: 'short' }).format(d).replace('.', '') : ''
 }
 
-const horaDe = (v) => {
-  const d = aFecha(v)
-  return d
-    ? new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
-    : '—'
-}
+const horaDe = (v) => formatearHora(aFecha(v))
 
 const duracionDe = (t) => {
   const ini = aFecha(t.fecha_inicio)
@@ -457,57 +554,60 @@ const duracionDe = (t) => {
   return h ? `${h} h ${m} min` : `${m} min`
 }
 
-const pctEfectivoDe = (t) => {
-  const ef = Number(t.total_efectivo) || 0
-  const tr = Number(t.total_transferencia) || 0
-  const total = ef + tr
-  return total ? Math.round((ef / total) * 100) : 0
-}
+/* ---------- Detalle de factura ---------- */
+const turnoSeleccionado = ref(null)
 
-// Gastos sin duplicados
+const ventasDetalle = computed(() => turnoSeleccionado.value?.ventas || [])
+
 const gastosUnicos = computed(() => {
   if (!turnoSeleccionado.value?.gastos) return []
   const mapa = new Map()
   for (const g of turnoSeleccionado.value.gastos) {
     const clave = `${g.concepto}|${g.precio}`
-    if (!mapa.has(clave)) {
-      mapa.set(clave, g)
-    }
+    if (!mapa.has(clave)) mapa.set(clave, g)
   }
   return Array.from(mapa.values())
 })
 
+const gastosVisiblesDetalle = computed(() =>
+  verTodosGastosDetalle.value ? gastosUnicos.value : gastosUnicos.value.slice(0, LIMITE_GASTOS)
+)
+
+/* ---------- Datos del turno abierto ---------- */
 const cargarDatos = async () => {
-  if (!barId.value) return
+  if (!barId.value) {
+    primeraCarga.value = false
+    return
+  }
   try {
-    cargando.value = true
+    errorCarga.value = false
     const res = await axios.get(`${API_BASE_URL}/venta_1x1/turno_abierto_bar/${barId.value}`)
     if (res.data.existe) {
       hayTurnoAbierto.value = true
       fechaInicio.value = res.data.fecha_inicio ? new Date(res.data.fecha_inicio) : null
-      totalEfectivo.value = res.data.total_efectivo || 0
-      totalTransferencia.value = res.data.total_transferencia || 0
-      ventasRealizadas.value = (res.data.ventas || []).map(v => ({
+      gastosActuales.value = res.data.gastos || []
+      totalGastosActual.value = res.data.total_gastos || 0
+      ventasRealizadas.value = (res.data.ventas || []).map((v) => ({
         id: v.id,
         producto: v.nombre_producto,
         imagen: v.imagen || IMG_VACIA,
         cantidad: v.cantidad,
-        total: v.subtotal,
-        metodoPago: v.metodo_pago
+        total: v.subtotal
       }))
     } else {
       hayTurnoAbierto.value = false
       fechaInicio.value = null
-      totalEfectivo.value = 0
-      totalTransferencia.value = 0
+      gastosActuales.value = []
+      totalGastosActual.value = 0
       ventasRealizadas.value = []
     }
+    if (gastosActuales.value.length <= LIMITE_GASTOS) verTodosGastos.value = false
     horaVisita.value = new Date()
   } catch (e) {
     console.error('Error cargando turno del bar:', e)
-    hayTurnoAbierto.value = false
+    errorCarga.value = true
   } finally {
-    cargando.value = false
+    primeraCarga.value = false
   }
 }
 
@@ -521,11 +621,17 @@ const volver = () => {
   router.back()
 }
 
+/* ---------- Historial de facturas ---------- */
 const mostrarHistorial = ref(false)
 const cargandoHistorial = ref(false)
 const errorHistorial = ref(false)
 const turnosCerrados = ref([])
-const turnoSeleccionado = ref(null)
+
+const pedirTurnosCerrados = async () => {
+  const res = await axios.get(`${API_BASE_URL}/venta_1x1/turnos_cerrados/${barId.value}`)
+  const lista = Array.isArray(res.data) ? res.data : []
+  turnosCerrados.value = [...lista].sort((a, b) => new Date(b.fecha_fin) - new Date(a.fecha_fin))
+}
 
 const cargarHistorial = async () => {
   if (!barId.value) return
@@ -533,11 +639,7 @@ const cargarHistorial = async () => {
   cargandoHistorial.value = true
   errorHistorial.value = false
   try {
-    const res = await axios.get(`${API_BASE_URL}/venta_1x1/turnos_cerrados/${barId.value}`)
-    const lista = Array.isArray(res.data) ? res.data : []
-    turnosCerrados.value = [...lista].sort(
-      (a, b) => new Date(b.fecha_fin) - new Date(a.fecha_fin)
-    )
+    await pedirTurnosCerrados()
   } catch (e) {
     console.error('Error cargando historial:', e)
     errorHistorial.value = true
@@ -551,6 +653,7 @@ const cerrarHistorial = () => {
 }
 
 const verDetalle = (turno) => {
+  verTodosGastosDetalle.value = false
   turnoSeleccionado.value = turno
 }
 
@@ -568,17 +671,30 @@ const alTeclear = (e) => {
   else if (mostrarHistorial.value) cerrarHistorial()
 }
 
+/* ---------- Ciclo de vida ---------- */
+let temporizador = null
+
 onMounted(() => {
   cargarDatos()
+  // Trae el número de facturas en silencio para mostrarlo en el header
+  if (barId.value) pedirTurnosCerrados().catch(() => {})
+  // Refresco automático cada 30 s (solo si la pestaña está visible)
+  temporizador = setInterval(() => {
+    if (!document.hidden && !mostrarHistorial.value && !turnoSeleccionado.value) cargarDatos()
+  }, 30000)
   window.addEventListener('keydown', alTeclear)
 })
 
 onBeforeUnmount(() => {
   observador?.disconnect()
+  clearInterval(temporizador)
+  contadorVenta.parar()
+  contadorNeto.parar()
   window.removeEventListener('keydown', alTeclear)
   document.body.style.overflow = ''
 })
 </script>
+
 <style scoped>
 .dueno {
   --bg: #0b0a0c;
@@ -591,17 +707,20 @@ onBeforeUnmount(() => {
   --rosa-claro: #ff7ab5;
   --azul: #5b9bff;
   --ambar: #ffb547;
+  --oro: #ffc94d;
+  --plata: #cfd3dc;
+  --bronce: #e0915a;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
+  position: relative;
   min-height: 100vh;
   min-height: 100dvh;
-  background:
-    radial-gradient(700px 380px at 90% -8%, rgba(255, 42, 133, 0.16), transparent 60%),
-    radial-gradient(600px 320px at 0% 0%, rgba(91, 155, 255, 0.10), transparent 55%),
-    var(--bg);
+  background: var(--bg);
   color: var(--texto);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   padding-bottom: max(32px, env(safe-area-inset-bottom));
   -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
 }
 
 .dueno *,
@@ -620,20 +739,66 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
+/* ---------- Fondo con luces ---------- */
+.fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.orbe {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.55;
+  will-change: transform;
+}
+
+.orbe-1 {
+  top: -120px;
+  right: -90px;
+  width: 340px;
+  height: 340px;
+  background: rgba(255, 42, 133, 0.38);
+  animation: flotar 14s ease-in-out infinite alternate;
+}
+
+.orbe-2 {
+  top: 140px;
+  left: -140px;
+  width: 300px;
+  height: 300px;
+  background: rgba(91, 155, 255, 0.22);
+  animation: flotar 18s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes flotar {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-40px, 50px, 0) scale(1.15); }
+}
+
 /* ---------- Header ---------- */
 .header {
   position: sticky;
   top: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
-  background: rgba(11, 10, 12, 0.82);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  background: rgba(11, 10, 12, 0.78);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
   border-bottom: 1px solid var(--borde);
+}
+
+.acciones-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .btn-icono {
@@ -678,6 +843,66 @@ onBeforeUnmount(() => {
   to { transform: rotate(360deg); }
 }
 
+/* Botón de facturas en el header */
+.btn-facturas {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px 0 12px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #ff2a85 0%, #ff5fa2 100%);
+  border: none;
+  border-radius: 14px;
+  color: #fff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(255, 42, 133, 0.32);
+  transition: transform 0.1s, box-shadow 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-facturas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: brillo 5s ease-in-out infinite 1.5s;
+}
+
+@keyframes brillo {
+  0%, 60% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+
+.btn-facturas:active {
+  transform: scale(0.95);
+}
+
+.btn-facturas svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-facturas-badge {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .titulo-header {
   min-width: 0;
   text-align: center;
@@ -693,7 +918,7 @@ onBeforeUnmount(() => {
 
 .titulo-principal {
   margin: 2px 0 0;
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -703,6 +928,8 @@ onBeforeUnmount(() => {
 
 /* ---------- Layout ---------- */
 .contenedor {
+  position: relative;
+  z-index: 1;
   max-width: 760px;
   margin: 0 auto;
   padding: 16px 14px;
@@ -711,34 +938,131 @@ onBeforeUnmount(() => {
   gap: 14px;
 }
 
+/* ---------- Alerta de error ---------- */
+.alerta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 181, 71, 0.1);
+  border: 1px solid rgba(255, 181, 71, 0.45);
+  color: var(--ambar);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.alerta-btn {
+  flex: none;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid var(--ambar);
+  border-radius: 10px;
+  color: var(--ambar);
+  font-weight: 800;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
 /* ---------- Resumen ---------- */
 .resumen {
-  padding: 20px 18px 18px;
-  border-radius: 24px;
+  position: relative;
+  overflow: hidden;
+  padding: 20px 18px 16px;
+  border-radius: 26px;
   border: 1px solid rgba(255, 42, 133, 0.45);
   background:
-    radial-gradient(420px 200px at 100% 0%, rgba(255, 42, 133, 0.18), transparent 70%),
+    radial-gradient(420px 200px at 100% 0%, rgba(255, 42, 133, 0.2), transparent 70%),
     var(--superficie);
+  box-shadow: 0 20px 50px rgba(255, 42, 133, 0.08);
+  animation: aparecer 0.6s var(--ease) both;
+}
+
+/* Reflejo que cruza la tarjeta */
+.resumen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.05) 50%, transparent 60%);
+  transform: translateX(-100%);
+  animation: reflejo 7s ease-in-out infinite 1s;
+}
+
+@keyframes reflejo {
+  0%, 55% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes aparecer {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
 }
 
 .resumen > p {
   margin: 0;
 }
 
+.resumen-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.en-vivo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  background: rgba(255, 42, 133, 0.14);
+  border: 1px solid rgba(255, 42, 133, 0.4);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--rosa-claro);
+}
+
+.en-vivo-punto {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rosa);
+}
+
+.en-vivo-punto::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--rosa);
+  animation: pulso 1.8s ease-out infinite;
+}
+
+@keyframes pulso {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(3.2); opacity: 0; }
+}
+
 .resumen-label {
+  margin-top: 16px !important;
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--texto-suave);
 }
 
 .resumen-valor {
-  margin-top: 4px !important;
-  font-size: clamp(2.1rem, 11vw, 3.2rem);
+  margin-top: 2px !important;
+  font-size: clamp(2.3rem, 12vw, 3.5rem);
   font-weight: 800;
   line-height: 1.05;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  text-shadow: 0 0 40px rgba(255, 42, 133, 0.35);
 }
 
 .moneda {
@@ -750,141 +1074,271 @@ onBeforeUnmount(() => {
 }
 
 .resumen-fecha {
-  margin-top: 6px !important;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   color: var(--texto-suave);
 }
 
-.barra-metodos {
-  display: flex;
-  height: 10px;
-  margin-top: 18px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--azul);
+.resumen-consulta {
+  margin-top: 14px !important;
+  text-align: right;
 }
 
-.tramo-efectivo {
-  background: var(--rosa);
-  transition: width 0.5s ease;
-}
-
-.tramo-transf {
-  flex: 1;
-}
-
-.metodos {
+/* Datos clave */
+.chips {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
 }
 
-.metodo {
+.chip {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.chip-valor {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.chip-label {
+  font-size: 0.72rem;
+  color: var(--texto-suave);
+}
+
+.chip-gasto .chip-valor {
+  color: var(--ambar);
+}
+
+.chip-neto {
+  background: rgba(255, 42, 133, 0.1);
+  border-color: rgba(255, 42, 133, 0.35);
+}
+
+.chip-neto .chip-valor {
+  color: var(--rosa-claro);
+}
+
+/* Sin turno */
+.sin-turno {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px 10px;
+  text-align: center;
+}
+
+.sin-turno-icono {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 18px;
+  background: rgba(255, 42, 133, 0.12);
+  border: 1px solid rgba(255, 42, 133, 0.35);
+}
+
+.sin-turno-icono svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: var(--rosa-claro);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sin-turno-titulo {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.sin-turno-texto {
+  margin: 0;
+  max-width: 280px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--texto-suave);
+}
+
+/* Esqueleto de carga */
+.sk {
+  border-radius: 12px;
+  background: linear-gradient(90deg, var(--superficie-2) 25%, #2a262e 50%, var(--superficie-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+.sk-linea {
+  height: 16px;
+  margin-bottom: 12px;
+}
+
+.sk-corta { width: 40%; }
+.sk-grande { width: 75%; height: 46px; margin-bottom: 18px; }
+
+.sk-chips {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.sk-chip { height: 54px; border-radius: 14px; }
+
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+
+/* ---------- Gastos del turno ---------- */
+.gastos-actuales {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--borde);
+}
+
+.gastos-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+}
+
+.gastos-cuenta {
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 181, 71, 0.14);
+  color: var(--ambar);
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.gastos-total {
+  margin-left: auto;
+  color: var(--ambar);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .punto {
   flex: none;
   width: 10px;
   height: 10px;
-  margin-top: 5px;
   border-radius: 50%;
 }
 
-.punto-efectivo { background: var(--rosa); }
-.punto-transf { background: var(--azul); }
-.punto-gasto { background: var(--ambar); }
+.punto-gasto { background: var(--ambar); box-shadow: 0 0 10px rgba(255, 181, 71, 0.6); }
 
-.metodo-nombre {
-  display: block;
-  font-size: 0.8rem;
+.gastos-lista {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gastos-lista li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--ambar);
+  border-radius: 10px;
+  background: rgba(255, 181, 71, 0.06);
+  font-size: 0.85rem;
   color: var(--texto-suave);
 }
 
-.metodo-valor {
-  display: block;
-  margin-top: 2px;
-  font-size: 1rem;
-  font-variant-numeric: tabular-nums;
+.gasto-concepto {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* ---------- Acceso a facturas ---------- */
-.acceso-facturas {
-  display: flex;
+.gastos-lista strong {
+  flex: none;
+  color: var(--ambar);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ver más / ver menos */
+.ver-mas {
+  display: inline-flex;
   align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 72px;
-  padding: 12px 14px;
-  background: var(--superficie);
-  border: 1px solid var(--borde);
-  border-radius: 20px;
-  color: var(--texto);
-  text-align: left;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid rgba(255, 181, 71, 0.4);
+  border-radius: 999px;
+  color: var(--ambar);
+  font-size: 0.82rem;
+  font-weight: 800;
   cursor: pointer;
-  transition: border-color 0.15s, transform 0.1s, background 0.15s;
+  transition: background 0.15s, transform 0.1s;
   -webkit-tap-highlight-color: transparent;
 }
 
-.acceso-facturas:active {
-  transform: scale(0.98);
-  border-color: var(--rosa);
-  background: var(--superficie-2);
+.ver-mas:active {
+  transform: scale(0.96);
+  background: rgba(255, 181, 71, 0.12);
 }
 
-.acceso-icono {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #ff2a85 0%, #ff5fa2 100%);
-  box-shadow: 0 6px 16px rgba(255, 42, 133, 0.28);
-}
-
-.acceso-icono svg {
-  width: 24px;
-  height: 24px;
+.ver-mas svg {
+  width: 16px;
+  height: 16px;
   fill: none;
-  stroke: #fff;
-  stroke-width: 1.9;
+  stroke: currentColor;
+  stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: transform 0.3s var(--ease);
 }
 
-.acceso-textos {
-  flex: 1;
-  min-width: 0;
+.ver-mas svg.abierto {
+  transform: rotate(180deg);
+}
+
+.ver-mas-centro {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  margin: 12px auto 0;
 }
 
-.acceso-textos strong {
-  font-size: 1rem;
-  font-weight: 800;
+/* Animación al mostrar / ocultar gastos */
+.gasto-enter-active,
+.gasto-leave-active {
+  transition: opacity 0.25s ease, transform 0.3s var(--ease);
 }
 
-.acceso-textos small {
-  font-size: 0.8rem;
-  color: var(--texto-suave);
+.gasto-leave-active {
+  position: absolute;
+  left: 0;
+  right: 0;
 }
 
-.acceso-flecha {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: var(--texto-suave);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.gasto-enter-from,
+.gasto-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.gasto-move {
+  transition: transform 0.3s var(--ease);
 }
 
 /* ---------- Buscador ---------- */
@@ -904,6 +1358,11 @@ onBeforeUnmount(() => {
   stroke-width: 2;
   stroke-linecap: round;
   pointer-events: none;
+  transition: stroke 0.2s;
+}
+
+.buscador:focus-within .buscador-icono {
+  stroke: var(--rosa-claro);
 }
 
 .input-buscador {
@@ -917,6 +1376,7 @@ onBeforeUnmount(() => {
   font-size: 16px; /* evita el zoom automático en iOS */
   -webkit-appearance: none;
   appearance: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .input-buscador::placeholder {
@@ -926,7 +1386,7 @@ onBeforeUnmount(() => {
 .input-buscador:focus {
   outline: none;
   border-color: var(--rosa);
-  box-shadow: 0 0 0 3px rgba(255, 42, 133, 0.18);
+  box-shadow: 0 0 0 4px rgba(255, 42, 133, 0.16);
 }
 
 /* ---------- Panel de productos ---------- */
@@ -934,7 +1394,7 @@ onBeforeUnmount(() => {
   padding: 16px 12px 12px;
   background: var(--superficie);
   border: 1px solid var(--borde);
-  border-radius: 24px;
+  border-radius: 26px;
 }
 
 .panel-cabecera {
@@ -968,25 +1428,39 @@ onBeforeUnmount(() => {
 
 .fila {
   display: grid;
-  grid-template-columns: 22px 52px minmax(0, 1fr) auto;
+  grid-template-columns: 28px 52px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 10px;
   background: var(--superficie-2);
+  border: 1px solid transparent;
   border-radius: 16px;
+  animation: aparecer 0.45s var(--ease) both;
+  animation-delay: calc(var(--i) * 45ms);
+}
+
+.fila-podio {
+  border-color: rgba(255, 42, 133, 0.28);
+  background:
+    linear-gradient(90deg, rgba(255, 42, 133, 0.08), transparent 60%),
+    var(--superficie-2);
 }
 
 .fila-rank {
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 800;
   color: var(--texto-suave);
   font-variant-numeric: tabular-nums;
 }
 
-.fila-rank.top {
-  color: var(--rosa-claro);
-}
+.rank-1 { background: var(--oro); color: #3a2a00; box-shadow: 0 0 14px rgba(255, 201, 77, 0.5); }
+.rank-2 { background: var(--plata); color: #2a2d34; }
+.rank-3 { background: var(--bronce); color: #3a1b05; }
 
 .fila-img {
   width: 52px;
@@ -1006,6 +1480,7 @@ onBeforeUnmount(() => {
 .fila-nombre {
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-size: 0.92rem;
@@ -1026,7 +1501,15 @@ onBeforeUnmount(() => {
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--rosa), var(--rosa-claro));
+  transform-origin: left center;
+  animation: crecer 0.8s var(--ease) both;
+  animation-delay: calc(var(--i) * 45ms + 150ms);
   transition: width 0.5s ease;
+}
+
+@keyframes crecer {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
 .fila-cant {
@@ -1094,8 +1577,8 @@ onBeforeUnmount(() => {
   align-items: flex-end;
   justify-content: center;
   background: rgba(0, 0, 0, 0.72);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
 }
 
 .hoja-fondo-detalle {
@@ -1114,7 +1597,7 @@ onBeforeUnmount(() => {
   border-bottom: 0;
   border-top: 2px solid var(--rosa);
   border-radius: 28px 28px 0 0;
-  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5), 0 -2px 30px rgba(255, 42, 133, 0.18);
   overflow: hidden;
 }
 
@@ -1166,11 +1649,13 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   color: var(--texto);
   cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s;
   -webkit-tap-highlight-color: transparent;
 }
 
 .btn-cerrar:active {
   transform: scale(0.92);
+  border-color: var(--rosa);
 }
 
 .btn-cerrar svg {
@@ -1247,6 +1732,11 @@ onBeforeUnmount(() => {
   list-style: none;
 }
 
+.factura-li {
+  animation: aparecer 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 50ms);
+}
+
 .factura-item {
   display: grid;
   grid-template-columns: 54px minmax(0, 1fr) auto 18px;
@@ -1267,6 +1757,17 @@ onBeforeUnmount(() => {
 .factura-item:active {
   transform: scale(0.985);
   border-color: var(--rosa);
+}
+
+@media (hover: hover) {
+  .factura-item:hover {
+    border-color: rgba(255, 42, 133, 0.6);
+    background: #25212a;
+  }
+  .factura-item:hover .factura-flecha {
+    transform: translateX(3px);
+    stroke: var(--rosa-claro);
+  }
 }
 
 .factura-fecha {
@@ -1316,21 +1817,6 @@ onBeforeUnmount(() => {
   color: var(--texto-suave);
 }
 
-.mini-barra {
-  display: block;
-  height: 4px;
-  margin-top: 5px;
-  border-radius: 999px;
-  background: var(--azul);
-  overflow: hidden;
-}
-
-.mini-barra-fill {
-  display: block;
-  height: 100%;
-  background: var(--rosa);
-}
-
 .factura-total {
   display: flex;
   flex-direction: column;
@@ -1360,21 +1846,35 @@ onBeforeUnmount(() => {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: transform 0.2s var(--ease), stroke 0.2s;
 }
 
 /* ---------- Detalle de factura ---------- */
 .neto {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 22px 16px;
+  padding: 24px 16px;
   text-align: center;
   background:
-    radial-gradient(300px 140px at 50% 0%, rgba(255, 255, 255, 0.18), transparent 70%),
+    radial-gradient(300px 140px at 50% 0%, rgba(255, 255, 255, 0.2), transparent 70%),
     linear-gradient(135deg, #ff2a85 0%, #b80f5f 100%);
   border-radius: 22px;
-  box-shadow: 0 10px 26px rgba(255, 42, 133, 0.28);
+  box-shadow: 0 10px 26px rgba(255, 42, 133, 0.3);
+  animation: aparecer 0.5s var(--ease) both;
+}
+
+.neto::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.16) 50%, transparent 60%);
+  transform: translateX(-100%);
+  animation: reflejo 6s ease-in-out infinite 0.8s;
 }
 
 .neto-label {
@@ -1398,46 +1898,21 @@ onBeforeUnmount(() => {
 }
 
 .neto-formula {
-  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.2);
   font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.9);
   font-variant-numeric: tabular-nums;
 }
 
-.desglose {
-  display: flex;
-  flex-direction: column;
-  margin-top: 12px;
-  padding: 4px 14px;
-  background: var(--superficie-2);
-  border: 1px solid var(--borde);
-  border-radius: 18px;
-}
-
-.desglose-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 13px 0;
-}
-
-.desglose-item + .desglose-item {
-  border-top: 1px solid var(--borde);
-}
-
-.desglose-item .punto {
-  margin-top: 0;
-}
-
-.desglose-nombre {
-  flex: 1;
-  font-size: 0.9rem;
-  color: var(--texto-suave);
-}
-
-.desglose-item strong {
-  font-size: 0.98rem;
-  font-variant-numeric: tabular-nums;
+.neto-menos {
+  opacity: 0.7;
 }
 
 .bloque {
@@ -1481,6 +1956,7 @@ onBeforeUnmount(() => {
 }
 
 .items {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1497,6 +1973,8 @@ onBeforeUnmount(() => {
   padding: 10px;
   background: var(--superficie-2);
   border-radius: 14px;
+  animation: aparecer 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 40ms + 150ms);
 }
 
 .item-img {
@@ -1517,6 +1995,7 @@ onBeforeUnmount(() => {
 .item-nombre {
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-size: 0.9rem;
@@ -1567,6 +2046,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   box-shadow: 0 6px 16px rgba(255, 42, 133, 0.28);
   -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s;
 }
 
 .btn-prim:active {
@@ -1581,7 +2061,7 @@ onBeforeUnmount(() => {
 
 .hoja-enter-active .hoja,
 .hoja-leave-active .hoja {
-  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.35s var(--ease);
 }
 
 .hoja-enter-from,
@@ -1589,13 +2069,24 @@ onBeforeUnmount(() => {
   opacity: 0;
 }
 
-
 .hoja-enter-from .hoja,
 .hoja-leave-to .hoja {
-  transform: translateY(60px);
+  transform: translateY(80px);
 }
 
 /* ---------- Pantallas pequeñas ---------- */
+@media (max-width: 420px) {
+  .btn-facturas {
+    padding: 0 12px;
+  }
+  .btn-facturas-texto {
+    display: none;
+  }
+  .titulo-principal {
+    font-size: 1rem;
+  }
+}
+
 @media (max-width: 380px) {
   .factura-item {
     grid-template-columns: 48px minmax(0, 1fr) auto;
@@ -1618,10 +2109,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 360px) {
   .fila {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-  }
-  .fila-rank {
-    display: none;
+    grid-template-columns: 26px 44px minmax(0, 1fr) auto;
+    gap: 8px;
   }
   .fila-img {
     width: 44px;
@@ -1641,6 +2130,9 @@ onBeforeUnmount(() => {
   }
   .resumen {
     padding: 28px;
+  }
+  .chips {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .panel {
     padding: 20px 16px 16px;
@@ -1680,12 +2172,11 @@ onBeforeUnmount(() => {
   }
 }
 
+/* ---------- Accesibilidad: menos movimiento ---------- */
 @media (prefers-reduced-motion: reduce) {
   .dueno *,
-  .hoja-enter-active,
-  .hoja-leave-active,
-  .hoja-enter-active .hoja,
-  .hoja-leave-active .hoja {
+  .dueno *::before,
+  .dueno *::after {
     animation: none !important;
     transition: none !important;
   }

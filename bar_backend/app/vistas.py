@@ -2989,7 +2989,11 @@ def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
         "total_transferencia": turno.total_transferencia or 0,
         "total_ingresos": turno.total_ingresos or 0,
         "total_gastos": turno.total_gastos or 0,
-        "ventas": ventas_con_imagen
+        "ventas": ventas_con_imagen,
+        "gastos": [
+            {"id": g.id, "concepto": g.concepto, "precio": g.precio}
+            for g in turno.gastos
+        ]
     }
 
 
@@ -3031,3 +3035,19 @@ def obtener_turnos_cerrados(bar_id: int, db: Session = Depends(get_db)):
         })
 
     return resultado
+
+
+
+@router.delete("/venta_1x1/quitar_gasto/{gasto_id}")
+def quitar_gasto_turno(gasto_id: int, db: Session = Depends(get_db)):
+    gasto = db.query(modelos.GastoTurno).filter(modelos.GastoTurno.id == gasto_id).first()
+    if not gasto:
+        raise HTTPException(status_code=404, detail="Gasto no encontrado")
+
+    turno = gasto.turno
+    if turno:
+        turno.total_gastos = max(0, (turno.total_gastos or 0) - gasto.precio)
+
+    db.delete(gasto)
+    db.commit()
+    return {"ok": True}
