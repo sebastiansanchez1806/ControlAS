@@ -333,7 +333,8 @@ class VentaDetalle(Base):
     subtotal = Column(Float, nullable=False)
     metodo_pago = Column(String(20), nullable=False)  # efectivo / transferencia
     fecha = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
-
+    mesero_id = Column(Integer, ForeignKey("meseros.id"), nullable=True)
+    mesero_nombre = Column(String(100), nullable=True)
     turno = relationship("TurnoVenta", back_populates="ventas")
 
 
@@ -346,3 +347,13 @@ class GastoTurno(Base):
     precio = Column(Float, nullable=False)
 
     turno = relationship("TurnoVenta", back_populates="gastos")
+class Mesero(Base):
+    __tablename__ = "meseros"
+
+    id = Column(Integer, primary_key=True, index=True)
+    administrador_id = Column(Integer, ForeignKey("administradores.id"), nullable=False)
+    nombre = Column(String(100), nullable=False)
+    activo = Column(Boolean, default=True)
+    fecha_creacion = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
+
+    administrador = relationship("Administrador")

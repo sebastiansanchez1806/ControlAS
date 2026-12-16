@@ -2846,7 +2846,9 @@ def registrar_venta(payload: dict, db: Session = Depends(get_db)):
         precio_unitario=payload["precio_unitario"],
         cantidad=payload["cantidad"],
         subtotal=payload["subtotal"],
-        metodo_pago=payload["metodo_pago"]
+        metodo_pago=payload["metodo_pago"],
+        mesero_id=payload.get("mesero_id"),
+        mesero_nombre=payload.get("mesero_nombre")
     )
     db.add(venta)
 
@@ -2927,7 +2929,10 @@ def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depe
                 "precio_unitario": v.precio_unitario,
                 "cantidad": v.cantidad,
                 "subtotal": v.subtotal,
-                "metodo_pago": v.metodo_pago
+                "metodo_pago": v.metodo_pago,
+                "fecha": v.fecha.isoformat() if v.fecha else None,
+                "mesero_nombre": v.mesero_nombre,
+                "mesero_id": v.mesero_id,
             } for v in turno.ventas
         ],
         "gastos": [
@@ -2977,7 +2982,10 @@ def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
             "subtotal": v.subtotal,
             "metodo_pago": v.metodo_pago,
             "precio_unitario": v.precio_unitario,
-            "imagen": producto.imagen if producto else None
+            "imagen": producto.imagen if producto else None,
+            "fecha": v.fecha.isoformat() if v.fecha else None,
+            "mesero_nombre": v.mesero_nombre,
+            "mesero_id": v.mesero_id,
         })
 
     return {
@@ -3015,7 +3023,10 @@ def obtener_turnos_cerrados(bar_id: int, db: Session = Depends(get_db)):
                 "subtotal": v.subtotal,
                 "precio_unitario": v.precio_unitario,
                 "metodo_pago": v.metodo_pago,
-                "imagen": producto.imagen if producto else None
+                "imagen": producto.imagen if producto else None,
+                "fecha": v.fecha.isoformat() if v.fecha else None,
+                "mesero_nombre": v.mesero_nombre,
+                "mesero_id": v.mesero_id,
             })
 
         resultado.append({
@@ -3049,5 +3060,44 @@ def quitar_gasto_turno(gasto_id: int, db: Session = Depends(get_db)):
         turno.total_gastos = max(0, (turno.total_gastos or 0) - gasto.precio)
 
     db.delete(gasto)
+    db.commit()
+    return {"ok": True}
+
+
+# ====================== MESEROS ======================
+
+@router.get("/venta_1x1/meseros/{administrador_id}")
+def listar_meseros(administrador_id: int, db: Session = Depends(get_db)):
+    meseros = db.query(modelos.Mesero).filter(
+        modelos.Mesero.administrador_id == administrador_id,
+        modelos.Mesero.activo == True
+    ).order_by(modelos.Mesero.nombre).all()
+    return [{"id": m.id, "nombre": m.nombre} for m in meseros]
+
+
+@router.post("/venta_1x1/meseros")
+def crear_mesero(payload: dict, db: Session = Depends(get_db)):
+    nombre = (payload.get("nombre") or "").strip()
+    if not nombre:
+        raise HTTPException(status_code=400, detail="El nombre es obligatorio")
+    if len(nombre) > 100:
+        raise HTTPException(status_code=400, detail="Nombre demasiado largo")
+
+    mesero = modelos.Mesero(
+        administrador_id=payload["administrador_id"],
+        nombre=nombre
+    )
+    db.add(mesero)
+    db.commit()
+    db.refresh(mesero)
+    return {"id": mesero.id, "nombre": mesero.nombre}
+
+
+@router.delete("/venta_1x1/meseros/{mesero_id}")
+def eliminar_mesero(mesero_id: int, db: Session = Depends(get_db)):
+    mesero = db.query(modelos.Mesero).filter(modelos.Mesero.id == mesero_id).first()
+    if not mesero:
+        raise HTTPException(status_code=404, detail="Mesero no encontrado")
+    mesero.activo = False  # soft delete
     db.commit()
     return {"ok": True}

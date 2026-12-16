@@ -30,8 +30,24 @@
       <section class="resumen" aria-label="Resumen de ventas">
         <div class="resumen-total">
           <div class="resumen-total-txt">
-            <span class="resumen-label">Venta total</span>
-            <strong class="resumen-valor">$ {{ formatearMoneda(ventaTotal) }}</strong>
+            <span class="resumen-label">Venta Final</span>
+            <strong class="resumen-valor neto-valor">$ {{ formatearMoneda(gananciaNeta) }}</strong>
+          </div>
+        </div>
+        <div class="resumen-metodos">
+          <div class="metodo">
+            <span class="metodo-ico">🧾</span>
+            <div>
+              <small>Venta total</small>
+              <strong>$ {{ formatearMoneda(ventaTotal) }}</strong>
+            </div>
+          </div>
+          <div class="metodo">
+            <span class="metodo-ico">💸</span>
+            <div>
+              <small>Gastos</small>
+              <strong>$ {{ formatearMoneda(totalGastos) }}</strong>
+            </div>
           </div>
         </div>
       </section>
@@ -53,6 +69,15 @@
             <small>$ {{ formatearMoneda(totalGastos) }}</small>
           </span>
           <span class="accion-badge" aria-hidden="true">{{ gastos.length }}</span>
+        </button>
+
+        <button type="button" class="btn-accion btn-meseros" @click="mostrarMeseros = true">
+          <span class="accion-ico" aria-hidden="true">👤</span>
+          <span class="accion-txt">
+            <strong>Meseros</strong>
+            <small>{{ meseros.length }} {{ meseros.length === 1 ? 'mesero' : 'meseros' }}</small>
+          </span>
+          <span class="accion-badge" aria-hidden="true">{{ meseros.length }}</span>
         </button>
       </div>
     </header>
@@ -137,6 +162,39 @@
         </div>
 
         <form class="modal-body" @submit.prevent="finalizarVenta">
+          <!-- Selector de mesero (chips) -->
+          <div class="campo">
+            <label>¿Quién vendió? *</label>
+
+            <div v-if="meseros.length" class="meseros-picker" role="radiogroup" aria-label="Mesero">
+              <button
+                v-for="m in meseros"
+                :key="m.id"
+                type="button"
+                role="radio"
+                :aria-checked="meseroSeleccionado === m.id"
+                class="mesero-chip"
+                :class="{ activo: meseroSeleccionado === m.id }"
+                :style="{ '--c': colorMesero(m.id) }"
+                @click="meseroSeleccionado = m.id"
+              >
+                <span class="mesero-avatar">
+                  <template v-if="meseroSeleccionado === m.id">✓</template>
+                  <template v-else>{{ iniciales(m.nombre) }}</template>
+                </span>
+                <span class="mesero-chip-nombre">{{ m.nombre }}</span>
+              </button>
+            </div>
+
+            <div v-else class="sin-meseros-venta">
+              <span>Aún no hay meseros registrados. Cierra esta ventana y agrégalos desde el botón “Meseros”.</span>
+            </div>
+
+            <span v-if="intentoEnvio && !meseroSeleccionado" class="mensaje-error">
+              Selecciona un mesero para continuar.
+            </span>
+          </div>
+
           <div class="campo">
             <label for="input-cantidad">Cantidad a vender *</label>
             <div class="control-cantidad">
@@ -187,6 +245,60 @@
             <button type="submit" class="btn-prim" :disabled="excedeStock">Finalizar venta</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- ═════════ Modal Meseros ═════════ -->
+    <div v-if="mostrarMeseros" class="overlay" @click.self="cerrarMeseros">
+      <div class="modal modal-panel modal-meseros" role="dialog" aria-modal="true" aria-labelledby="titulo-meseros" @click.stop>
+        <div class="modal-handle" aria-hidden="true"></div>
+        <div class="modal-header panel-header">
+          <span class="panel-icono" aria-hidden="true">👤</span>
+          <div class="modal-header-texto">
+            <h2 id="titulo-meseros" class="modal-titulo">Meseros</h2>
+            <p class="modal-sub">Agrega o elimina los meseros con los que trabajas</p>
+          </div>
+          <button type="button" class="btn-x" @click="cerrarMeseros" aria-label="Cerrar">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <form class="mesero-add" @submit.prevent="agregarMesero">
+            <input
+              v-model="nuevoMesero"
+              type="text"
+              class="input-texto"
+              placeholder="Nombre del mesero"
+              maxlength="40"
+              autocomplete="off"
+              aria-label="Nombre del mesero"
+            />
+            <button type="submit" class="mesero-add-btn" aria-label="Agregar mesero">+</button>
+          </form>
+          <span v-if="errorMesero" class="mensaje-error mesero-error">{{ errorMesero }}</span>
+
+          <div v-if="meseros.length > 0" class="lista-scroll lista-alta">
+            <div v-for="m in meseros" :key="m.id" class="mesero-fila" :style="{ '--c': colorMesero(m.id) }">
+              <span class="mesero-avatar mesero-avatar-lg">{{ iniciales(m.nombre) }}</span>
+              <div class="mesero-datos">
+                <strong>{{ m.nombre }}</strong>
+                <small v-if="statsMesero[m.nombre]">
+                  {{ statsMesero[m.nombre].ventas }} {{ statsMesero[m.nombre].ventas === 1 ? 'venta' : 'ventas' }}
+                  · $ {{ formatearMoneda(statsMesero[m.nombre].total) }}
+                </small>
+                <small v-else>Sin ventas en este turno</small>
+              </div>
+              <button type="button" class="mesero-quitar" @click="eliminarMesero(m.id)" :aria-label="'Eliminar ' + m.nombre">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3" /></svg>
+              </button>
+            </div>
+          </div>
+          <p v-else class="sin-ventas">
+            <span class="sin-ventas-ico">👤</span>
+            Aún no tienes meseros. Escribe un nombre arriba y toca +.
+          </p>
+
+          <button type="button" class="btn-sec btn-ancho" @click="cerrarMeseros">Listo</button>
+        </div>
       </div>
     </div>
 
@@ -244,7 +356,7 @@
       </div>
     </div>
 
-    <!-- ═════════ Modal Gastos del turno ═════════ -->
+    <!-- ═════════ Modal Gastos del turno (rápido) ═════════ -->
     <div v-if="mostrarGastosRapidos" class="overlay" @click.self="cerrarGastosRapidos">
       <div class="modal modal-panel modal-gastos-rapidos" role="dialog" aria-modal="true" aria-labelledby="titulo-gastos" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -299,87 +411,105 @@
       </div>
     </div>
 
-    <!-- ═════════ Modal de resumen ═════════ -->
-    <div v-if="mostrarResumenFinal" class="overlay">
-      <div class="modal modal-resumen" role="dialog" aria-modal="true" @click.stop>
+    <!-- ═════════ Cierre · Paso 1: Resumen ═════════ -->
+    <div v-if="mostrarResumenFinal" class="overlay" @click.self="cerrarModalResumen">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-resumen" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
-        <div class="pasos" aria-label="Paso 1 de 3">
-          <span class="paso activo"></span><span class="paso"></span><span class="paso"></span>
+        <div class="pasos" aria-hidden="true">
+          <span class="paso activo"></span>
+          <span class="paso"></span>
+          <span class="paso"></span>
         </div>
+
         <div class="modal-header">
           <div class="modal-header-texto">
-            <h2 class="modal-titulo">Resumen de ventas</h2>
-            <p class="modal-sub">Paso 1 de 3 · Revisa lo vendido</p>
+            <h2 id="titulo-resumen" class="modal-titulo">Resumen del turno</h2>
+            <p class="modal-sub">Revisa lo vendido antes de continuar con los gastos.</p>
           </div>
           <button type="button" class="btn-x" @click="cerrarModalResumen" aria-label="Cerrar">✕</button>
         </div>
+
         <div class="modal-body">
           <dl class="datos-turno">
-            <div class="dato"><dt>Primera venta</dt><dd>{{ formatearFechaHora(primeraVenta) }}</dd></div>
-            <div class="dato"><dt>Finalización</dt><dd>{{ formatearFechaHora(horaFin) }}</dd></div>
+            <div class="dato"><dt>Inicio</dt><dd>{{ formatearFechaHora(primeraVenta) }}</dd></div>
+            <div class="dato"><dt>Fin</dt><dd>{{ formatearFechaHora(horaFin) }}</dd></div>
+            <div class="dato"><dt>Ventas</dt><dd>{{ ventasRealizadas.length }}</dd></div>
+            <div class="dato"><dt>Unidades</dt><dd>{{ unidadesTotales }}</dd></div>
           </dl>
 
           <div class="total-hero">
-            <span class="total-hero-label">Total vendido</span>
+            <span class="total-hero-label">Venta total</span>
             <strong class="total-hero-valor">$ {{ formatearMoneda(ventaTotal) }}</strong>
-            <span class="total-hero-sub">
-              {{ ventasRealizadas.length }} {{ ventasRealizadas.length === 1 ? 'venta' : 'ventas' }}
-              · {{ unidadesTotales }} {{ unidadesTotales === 1 ? 'unidad' : 'unidades' }}
-            </span>
+            <span class="total-hero-sub">Todo en efectivo</span>
           </div>
 
-          <div class="seccion-productos">
-            <span class="subtitulo">Cantidad vendida por producto</span>
-            <div v-if="resumenPorProducto.length > 0" class="lista-scroll">
-              <div v-for="item in resumenPorProducto" :key="item.nombre" class="fila-resumen">
+          <div v-if="resumenOrdenado.length === 0" class="sin-ventas">
+            <span class="sin-ventas-ico">🛒</span>
+            No registraste ventas en este turno.
+          </div>
+          <div v-else>
+            <span class="subtitulo">Productos vendidos</span>
+            <div class="lista-scroll">
+              <div v-for="item in resumenOrdenado" :key="item.nombre" class="fila-resumen">
                 <img :src="item.imagen" :alt="item.nombre" class="fila-img" />
                 <span class="fila-nombre">{{ item.nombre }}</span>
                 <span class="fila-cant">{{ item.cantidadTotal }} und</span>
                 <span class="fila-subtotal">$ {{ formatearMoneda(item.subtotal) }}</span>
               </div>
             </div>
-            <p v-else class="sin-ventas">Aún no hay ventas registradas en este turno.</p>
           </div>
 
           <div class="acciones">
-            <button type="button" class="btn-sec" @click="cerrarModalResumen">Seguir vendiendo</button>
+            <button type="button" class="btn-sec" @click="cerrarModalResumen">Volver</button>
             <button type="button" class="btn-prim" @click="continuarAGastos">Continuar</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ═════════ Modal de gastos (paso 2) ═════════ -->
-    <div v-if="mostrarGastos" class="overlay">
-      <div class="modal" role="dialog" aria-modal="true" @click.stop>
+    <!-- ═════════ Cierre · Paso 2: Gastos ═════════ -->
+    <div v-if="mostrarGastos" class="overlay" @click.self="volverAlResumen">
+      <div class="modal modal-panel modal-gastos-rapidos" role="dialog" aria-modal="true" aria-labelledby="titulo-gastos-cierre" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
-        <div class="pasos" aria-label="Paso 2 de 3">
-          <span class="paso hecho"></span><span class="paso activo"></span><span class="paso"></span>
+        <div class="pasos" aria-hidden="true">
+          <span class="paso hecho"></span>
+          <span class="paso activo"></span>
+          <span class="paso"></span>
         </div>
-        <div class="modal-header">
+
+        <div class="modal-header panel-header">
+          <span class="panel-icono panel-icono-gasto" aria-hidden="true">💸</span>
           <div class="modal-header-texto">
-            <h2 class="modal-titulo">Agrega gastos</h2>
-            <p class="modal-sub">Paso 2 de 3 · Anota lo que se gastó en el turno. Puedes agregar todos los que quieras.</p>
+            <h2 id="titulo-gastos-cierre" class="modal-titulo">Gastos del turno</h2>
+            <p class="modal-sub">Agrega los gastos que falten y cierra el turno.</p>
           </div>
+          <button type="button" class="btn-x" @click="volverAlResumen" aria-label="Volver al resumen">✕</button>
         </div>
+
         <div class="modal-body">
-          <form class="gasto-form" @submit.prevent="agregarGasto">
+          <form class="gasto-form gasto-form-card" @submit.prevent="agregarGasto">
             <div class="gasto-campos">
               <div class="campo">
-                <label for="gasto-concepto">Gasto</label>
-                <input id="gasto-concepto" v-model="gastoConcepto" type="text" class="input-texto" placeholder="Ej: Hielo, gas, propina" maxlength="40" autocomplete="off" />
+                <label for="g2-concepto">Gasto</label>
+                <input id="g2-concepto" v-model="gastoConcepto" type="text" class="input-texto" placeholder="Ej: Hielo, gas, propina" maxlength="40" autocomplete="off" />
               </div>
               <div class="campo">
-                <label for="gasto-precio">Precio</label>
-                <input id="gasto-precio" :value="gastoPrecio" type="text" inputmode="numeric" autocomplete="off" class="input-texto" placeholder="0" @input="formatearPrecioGasto" />
+                <label for="g2-precio">Precio</label>
+                <input id="g2-precio" :value="gastoPrecio" type="text" inputmode="numeric" autocomplete="off" class="input-texto" placeholder="0" @input="formatearPrecioGasto" />
               </div>
             </div>
             <span v-if="errorGasto" class="mensaje-error">{{ errorGasto }}</span>
             <button type="submit" class="btn-agregar">+ Agregar gasto</button>
           </form>
 
+          <div v-if="intentoFinalizarGastos && gastoPendiente" class="alerta-roja" role="alert">
+            <span aria-hidden="true">⚠️</span>
+            <span>Tienes un gasto sin agregar. Toca “Agregar gasto” o bórralo para poder cerrar el turno.</span>
+          </div>
+
           <div v-if="gastos.length > 0" ref="listaGastos2" class="lista-scroll lista-gastos">
             <div v-for="g in gastos" :key="g.id" class="gasto-fila">
+              <span class="gasto-punto" aria-hidden="true"></span>
               <span class="gasto-nombre">{{ g.concepto }}</span>
               <span class="gasto-precio">$ {{ formatearMoneda(g.precio) }}</span>
               <button type="button" class="gasto-quitar" @click="quitarGasto(g)" aria-label="Quitar gasto">✕</button>
@@ -387,92 +517,90 @@
           </div>
           <p v-else class="sin-ventas">
             <span class="sin-ventas-ico">🧾</span>
-            Aún no hay gastos. Puedes continuar sin agregar.
+            Aún no hay gastos en este turno.
           </p>
 
-          <div v-if="intentoFinalizarGastos && gastoPendiente" class="alerta-roja" role="alert">
-            <span aria-hidden="true">⚠️</span>
-            <span>Tienes un gasto escrito sin agregar. Toca “+ Agregar gasto” o bórralo para continuar.</span>
-          </div>
-
           <div class="total-recibir total-gastos">
-            <div class="total-recibir-txt"><span>Total gastos</span><small>{{ gastos.length }} {{ gastos.length === 1 ? 'gasto' : 'gastos' }}</small></div>
+            <div class="total-recibir-txt">
+              <span>Total gastos</span>
+              <small>{{ gastos.length }} {{ gastos.length === 1 ? 'gasto' : 'gastos' }}</small>
+            </div>
             <strong>$ {{ formatearMoneda(totalGastos) }}</strong>
           </div>
 
+          <div class="total-recibir">
+            <div class="total-recibir-txt">
+              <span>Total final</span>
+              <small>Ventas − gastos</small>
+            </div>
+            <strong>$ {{ formatearMoneda(gananciaNeta) }}</strong>
+          </div>
+
           <div class="acciones">
-            <button type="button" class="btn-sec" @click="volverAlResumen">Volver</button>
-            <button type="button" class="btn-prim" @click="finalizarVentaTotal">Finalizar venta total</button>
+            <button type="button" class="btn-sec" @click="volverAlResumen">Atrás</button>
+            <button type="button" class="btn-prim" @click="finalizarVentaTotal">Cerrar turno</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ═════════ Factura final ═════════ -->
+    <!-- ═════════ Cierre · Paso 3: Factura ═════════ -->
     <div v-if="mostrarFactura" class="overlay">
-      <div class="modal modal-factura" role="dialog" aria-modal="true" @click.stop>
+      <div class="modal modal-factura" role="dialog" aria-modal="true" aria-labelledby="titulo-factura" @click.stop>
         <div class="factura">
           <div class="factura-cabecera">
-            <div class="factura-sello">
-              <svg viewBox="0 0 24 24" class="sello-check" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-            </div>
+            <span class="factura-sello" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="sello-check"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            </span>
             <div>
-              <h2 class="factura-titulo">Factura de turno</h2>
-              <span class="factura-num">Turno finalizado · Paso 3 de 3</span>
+              <h2 id="titulo-factura" class="factura-titulo">Turno cerrado</h2>
+              <span class="factura-num">{{ formatearFechaHora(primeraVenta) }} → {{ formatearFechaHora(horaFin) }}</span>
             </div>
           </div>
 
           <div class="factura-cuerpo">
             <section class="fac-bloque bloque-resultado">
-              <h3 class="fac-h">Resultado <span class="fac-h-sub">Lo que ganaste: venta menos gastos</span></h3>
-              <div class="total-hero">
-                <span class="total-hero-label">Total final</span>
-                <strong class="total-hero-valor">$ {{ formatearMoneda(gananciaNeta) }}</strong>
-                <span class="total-hero-sub">Lo que queda después de pagar los gastos</span>
-              </div>
+              <h3 class="fac-h">Resultado final</h3>
               <div class="fac-cuenta">
-                <div class="fac-cuenta-fila"><span>Total de la venta</span><span>$ {{ formatearMoneda(ventaTotal) }}</span></div>
-                <div class="fac-cuenta-fila resta"><span>− Total gastos</span><span>$ {{ formatearMoneda(totalGastos) }}</span></div>
-                <div class="fac-cuenta-fila neto"><span>= Total final</span><span>$ {{ formatearMoneda(gananciaNeta) }}</span></div>
+                <div class="fac-cuenta-fila"><span>Venta total</span><span>$ {{ formatearMoneda(ventaTotal) }}</span></div>
+                <div class="fac-cuenta-fila resta"><span>Gastos</span><span>− $ {{ formatearMoneda(totalGastos) }}</span></div>
+                <div class="fac-cuenta-fila neto"><span>Total final</span><span>$ {{ formatearMoneda(gananciaNeta) }}</span></div>
               </div>
-            </section>
-
-            <dl class="datos-turno">
-              <div class="dato"><dt>Primera venta</dt><dd>{{ formatearFechaHora(primeraVenta) }}</dd></div>
-              <div class="dato"><dt>Finalización</dt><dd>{{ formatearFechaHora(horaFin) }}</dd></div>
-            </dl>
-
-            <section class="fac-bloque bloque-gastos">
-              <h3 class="fac-h">Gastos <span class="fac-h-sub">Lo que se gastó en el turno</span></h3>
-              <div v-if="gastos.length > 0" class="lista-scroll fac-lista fac-lista-gastos">
-                <div v-for="g in gastos" :key="g.id" class="fac-gasto">
-                  <span class="gasto-nombre">{{ g.concepto }}</span>
-                  <span class="gasto-precio">− $ {{ formatearMoneda(g.precio) }}</span>
-                </div>
-              </div>
-              <p v-else class="sin-ventas">Sin gastos registrados.</p>
-              <div class="fac-suma"><span>Total gastos</span><strong>$ {{ formatearMoneda(totalGastos) }}</strong></div>
             </section>
 
             <section class="fac-bloque bloque-ventas">
-              <h3 class="fac-h">Ventas <span class="fac-h-sub">Lo que se vendió</span></h3>
-              <div class="fac-totales">
-                <div class="fac-venta"><span>Total de la venta</span><strong>$ {{ formatearMoneda(ventaTotal) }}</strong></div>
-              </div>
-              <h4 class="fac-h2">Productos vendidos</h4>
-              <div v-if="resumenPorProducto.length > 0" class="lista-scroll fac-lista">
-                <div v-for="item in resumenPorProducto" :key="item.nombre" class="fila-resumen">
+              <h3 class="fac-h">
+                Ventas
+                <span class="fac-h-sub">{{ ventasRealizadas.length }} {{ ventasRealizadas.length === 1 ? 'venta' : 'ventas' }} · {{ unidadesTotales }} {{ unidadesTotales === 1 ? 'unidad' : 'unidades' }}</span>
+              </h3>
+              <div v-if="resumenOrdenado.length === 0" class="sin-ventas">Sin ventas en este turno.</div>
+              <div v-else class="lista-scroll fac-lista">
+                <div v-for="item in resumenOrdenado" :key="item.nombre" class="fila-resumen">
                   <img :src="item.imagen" :alt="item.nombre" class="fila-img" />
                   <span class="fila-nombre">{{ item.nombre }}</span>
-                  <span class="fila-cant">{{ item.cantidadTotal }} und vendidas</span>
+                  <span class="fila-cant">{{ item.cantidadTotal }} und</span>
                   <span class="fila-subtotal">$ {{ formatearMoneda(item.subtotal) }}</span>
                 </div>
               </div>
-              <p v-else class="sin-ventas">Sin ventas en este turno.</p>
+            </section>
+
+            <section class="fac-bloque bloque-gastos">
+              <h3 class="fac-h">Gastos</h3>
+              <div v-if="gastos.length === 0" class="sin-ventas">Sin gastos en este turno.</div>
+              <template v-else>
+                <div class="lista-scroll fac-lista-gastos">
+                  <div v-for="g in gastos" :key="g.id" class="fac-gasto">
+                    <span class="gasto-nombre">{{ g.concepto }}</span>
+                    <span class="gasto-precio">$ {{ formatearMoneda(g.precio) }}</span>
+                  </div>
+                </div>
+                <div class="fac-suma"><span>Total gastos</span><strong>$ {{ formatearMoneda(totalGastos) }}</strong></div>
+              </template>
             </section>
           </div>
         </div>
-        <button type="button" class="btn-prim btn-salir" @click="salir">Salir</button>
+
+        <button type="button" class="btn-prim btn-ancho btn-salir" @click="salir">Salir</button>
       </div>
     </div>
 
@@ -530,6 +658,111 @@ let toastTimer = null
 
 const ventasRealizadas = ref([])
 const totalVenta = ref(0)
+
+// Estilo común para los SweetAlert oscuros
+const swalOscuro = {
+  background: '#1c1c1c',
+  color: '#ffffff',
+  confirmButtonColor: '#ff2a85',
+  cancelButtonColor: '#2e2e2e'
+}
+
+// ─── Meseros ───────────────────────────────────────────────
+const meseros = ref([])
+const mostrarMeseros = ref(false)
+const nuevoMesero = ref('')
+const meseroSeleccionado = ref(null)
+const errorMesero = ref('')
+
+const paletaMeseros = ['#ff2a85', '#1570ef', '#3ddc97', '#ff7a59', '#a855f7', '#f5b301', '#06b6d4']
+
+const colorMesero = (id) => {
+  const s = String(id)
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
+  return paletaMeseros[h % paletaMeseros.length]
+}
+
+const iniciales = (nombre) =>
+  String(nombre || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase()
+
+const statsMesero = computed(() => {
+  const mapa = {}
+  for (const v of ventasRealizadas.value) {
+    if (!v.mesero_nombre) continue
+    if (!mapa[v.mesero_nombre]) mapa[v.mesero_nombre] = { ventas: 0, total: 0 }
+    mapa[v.mesero_nombre].ventas++
+    mapa[v.mesero_nombre].total += v.total
+  }
+  return mapa
+})
+
+const cargarMeseros = async () => {
+  try {
+    const res = await axios.get(`${API_BASE_URL}/venta_1x1/meseros/${adminStore.id}`)
+    meseros.value = res.data || []
+  } catch (e) {
+    console.error('Error cargando meseros', e)
+  }
+}
+
+const agregarMesero = async () => {
+  const nombre = nuevoMesero.value.trim()
+  if (!nombre) {
+    errorMesero.value = 'Escribe el nombre del mesero'
+    return
+  }
+  if (meseros.value.some(m => m.nombre.toLowerCase() === nombre.toLowerCase())) {
+    errorMesero.value = 'Ese mesero ya existe'
+    return
+  }
+  try {
+    const res = await axios.post(`${API_BASE_URL}/venta_1x1/meseros`, {
+      administrador_id: adminStore.id,
+      nombre
+    })
+    meseros.value.push(res.data)
+    nuevoMesero.value = ''
+    errorMesero.value = ''
+  } catch (e) {
+    errorMesero.value = e.response?.data?.detail || 'No se pudo agregar'
+  }
+}
+
+const eliminarMesero = async (id) => {
+  const { isConfirmed } = await Swal.fire({
+    icon: 'warning',
+    title: '¿Eliminar mesero?',
+    text: 'Este mesero ya no aparecerá al vender.',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, eliminar',
+    cancelButtonText: 'Cancelar',
+    reverseButtons: true,
+    focusCancel: true,
+    ...swalOscuro
+  })
+  if (!isConfirmed) return
+
+  try {
+    await axios.delete(`${API_BASE_URL}/venta_1x1/meseros/${id}`)
+    meseros.value = meseros.value.filter(m => m.id !== id)
+    if (meseroSeleccionado.value === id) meseroSeleccionado.value = null
+  } catch (e) {
+    Swal.fire({
+      icon: 'error',
+      title: 'Error',
+      text: 'No se pudo eliminar el mesero',
+      ...swalOscuro
+    })
+  }
+}
+
+const cerrarMeseros = () => {
+  mostrarMeseros.value = false
+  errorMesero.value = ''
+  nuevoMesero.value = ''
+}
+// ───────────────────────────────────────────────────────────
 
 const ventaTotal = computed(() => totalVenta.value)
 const gastoPendiente = computed(() => gastoConcepto.value.trim() !== '' || String(gastoPrecio.value) !== '')
@@ -632,7 +865,8 @@ const cargarTurnoAbierto = async () => {
         imagen: obtenerImagenProducto(v.producto_id),
         cantidad: v.cantidad,
         total: v.subtotal,
-        producto_id: v.producto_id
+        producto_id: v.producto_id,
+        mesero_nombre: v.mesero_nombre || null
       }))
       gastos.value = (res.data.gastos || []).map(g => ({
         id: g.id,
@@ -646,7 +880,7 @@ const cargarTurnoAbierto = async () => {
 }
 
 watch(
-  [productoSeleccionado, mostrarResumenFinal, mostrarGastos, mostrarFactura, mostrarVendidos, mostrarGastosRapidos],
+  [productoSeleccionado, mostrarResumenFinal, mostrarGastos, mostrarFactura, mostrarVendidos, mostrarGastosRapidos, mostrarMeseros],
   (abiertos) => {
     document.body.style.overflow = abiertos.some(Boolean) ? 'hidden' : ''
   }
@@ -660,6 +894,7 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   await cargarProductos()
   await cargarTurnoAbierto()
+  await cargarMeseros()
 })
 
 const mostrarToast = (datos) => {
@@ -672,12 +907,14 @@ const abrirModalVenta = (producto) => {
   productoSeleccionado.value = producto
   cantidad.value = 1
   intentoEnvio.value = false
+  meseroSeleccionado.value = null
 }
 
 const cerrarModal = () => {
   productoSeleccionado.value = null
   cantidad.value = 1
   intentoEnvio.value = false
+  meseroSeleccionado.value = null
 }
 
 const cerrarGastosRapidos = () => {
@@ -696,6 +933,9 @@ const finalizarVenta = async () => {
   const cantidadValida = cantidad.value && Number(cantidad.value) >= 1 && !excedeStock.value
   if (!cantidadValida) return
 
+  const mesero = meseros.value.find(m => m.id === meseroSeleccionado.value)
+  if (!mesero) return
+
   const montoVenta = totalAPagar.value
 
   if (!turnoId.value) {
@@ -707,7 +947,7 @@ const finalizarVenta = async () => {
       turnoId.value = resTurno.data.turno_id
       if (!primeraVenta.value) primeraVenta.value = new Date()
     } catch (e) {
-      Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo iniciar el turno' })
+      Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo iniciar el turno', ...swalOscuro })
       return
     }
   }
@@ -720,7 +960,9 @@ const finalizarVenta = async () => {
       precio_unitario: productoSeleccionado.value.precio,
       cantidad: Number(cantidad.value),
       subtotal: montoVenta,
-      metodo_pago: "efectivo"
+      metodo_pago: 'efectivo',
+      mesero_id: mesero.id,
+      mesero_nombre: mesero.nombre
     })
 
     const prod = productos.value.find(p => p.id === productoSeleccionado.value.id)
@@ -735,7 +977,8 @@ const finalizarVenta = async () => {
       imagen: productoSeleccionado.value.imagen,
       cantidad: Number(cantidad.value),
       total: montoVenta,
-      producto_id: productoSeleccionado.value.id
+      producto_id: productoSeleccionado.value.id,
+      mesero_nombre: mesero.nombre
     })
 
     mostrarToast({
@@ -749,7 +992,8 @@ const finalizarVenta = async () => {
     Swal.fire({
       icon: 'error',
       title: 'Error',
-      text: error.response?.data?.detail || 'No se pudo registrar la venta'
+      text: error.response?.data?.detail || 'No se pudo registrar la venta',
+      ...swalOscuro
     })
   }
 }
@@ -806,7 +1050,7 @@ const agregarGasto = async () => {
       if (el) el.scrollTop = el.scrollHeight
     })
   } catch (e) {
-    Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo guardar el gasto' })
+    Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo guardar el gasto', ...swalOscuro })
   }
 }
 
@@ -820,10 +1064,7 @@ const quitarGasto = async (gasto) => {
     cancelButtonText: 'Cancelar',
     reverseButtons: true,
     focusCancel: true,
-    background: '#1c1c1c',
-    color: '#ffffff',
-    confirmButtonColor: '#ff2a85',
-    cancelButtonColor: '#2e2e2e'
+    ...swalOscuro
   })
   if (!isConfirmed) return
 
@@ -835,9 +1076,7 @@ const quitarGasto = async (gasto) => {
       icon: 'error',
       title: 'Error',
       text: 'No se pudo eliminar el gasto',
-      background: '#1c1c1c',
-      color: '#ffffff',
-      confirmButtonColor: '#ff2a85'
+      ...swalOscuro
     })
   }
 }
@@ -857,10 +1096,7 @@ const finalizarVentaTotal = async () => {
     cancelButtonText: 'Cancelar',
     reverseButtons: true,
     focusCancel: true,
-    background: '#1c1c1c',
-    color: '#ffffff',
-    confirmButtonColor: '#ff2a85',
-    cancelButtonColor: '#2e2e2e'
+    ...swalOscuro
   })
   if (!isConfirmed) return
 
@@ -890,9 +1126,7 @@ const finalizarVentaTotal = async () => {
       icon: 'error',
       title: 'Error',
       text: 'No se pudo cerrar el turno',
-      background: '#1c1c1c',
-      color: '#ffffff',
-      confirmButtonColor: '#ff2a85'
+      ...swalOscuro
     })
   }
 }
@@ -908,6 +1142,7 @@ const salir = () => {
   horaFin.value = null
   busqueda.value = ''
   turnoId.value = null
+  meseroSeleccionado.value = null
   router.push({ name: 'administrador_parte' })
 }
 
@@ -915,6 +1150,7 @@ const volver = () => {
   router.push({ name: 'administrador_parte' })
 }
 </script>
+
 <style scoped>
 /* ───────── Tokens ───────── */
 .ventas {
@@ -1133,10 +1369,7 @@ const volver = () => {
   white-space: nowrap;
 }
 
-.metodo-efectivo strong { color: var(--cash); }
-.metodo-transfer strong { color: var(--transfer); }
-
-/* ───────── Botones Vendidos + Gastos (lado a lado) ───────── */
+/* ───────── Botones de acciones del header ───────── */
 .acciones-header {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1187,6 +1420,14 @@ const volver = () => {
   --tono-sombra: rgba(255, 122, 89, 0.22);
 }
 
+.btn-meseros {
+  --tono: #a78bfa;
+  --tono-borde: rgba(167, 139, 250, 0.4);
+  --tono-fondo: rgba(167, 139, 250, 0.14);
+  --tono-sombra: rgba(167, 139, 250, 0.22);
+  grid-column: 1 / -1;
+}
+
 .accion-ico {
   flex-shrink: 0;
   width: 42px; height: 42px;
@@ -1198,7 +1439,6 @@ const volver = () => {
 }
 
 .accion-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.2; }
-
 .accion-txt strong { font-size: 0.95rem; font-weight: 800; }
 
 .accion-txt small {
@@ -1428,6 +1668,9 @@ const volver = () => {
   animation: fade 0.18s ease-out;
 }
 
+/* El modal de meseros se abre encima del de venta */
+.overlay-alto { z-index: 55; }
+
 .modal {
   width: 100%;
   max-width: 520px;
@@ -1485,7 +1728,7 @@ const volver = () => {
 
 .modal-body { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
 
-/* ───────── Paneles (Vendidos y Gastos) ───────── */
+/* ───────── Paneles (Vendidos, Gastos, Meseros) ───────── */
 .modal-panel {
   --tono: #ff5fa2;
   --tono-fondo: rgba(255, 42, 133, 0.16);
@@ -1502,6 +1745,12 @@ const volver = () => {
   --tono-borde: rgba(255, 122, 89, 0.4);
 }
 
+.modal-meseros {
+  --tono: #a78bfa;
+  --tono-fondo: rgba(167, 139, 250, 0.16);
+  --tono-borde: rgba(167, 139, 250, 0.4);
+}
+
 .panel-header { align-items: center; }
 
 .panel-icono {
@@ -1514,7 +1763,7 @@ const volver = () => {
   border-radius: 16px;
 }
 
-/* ───────── Vendidos: diseño nuevo ───────── */
+/* ───────── Vendidos ───────── */
 .vend-hero {
   position: relative;
   overflow: hidden;
@@ -1559,57 +1808,6 @@ const volver = () => {
 }
 
 .vend-chip b { font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
-
-.vend-split {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-}
-
-.vend-split-barra {
-  display: flex;
-  height: 10px;
-  overflow: hidden;
-  background: var(--surface-3);
-  border-radius: 999px;
-}
-
-.vend-split-ef { background: var(--cash); transition: width 0.4s ease; }
-.vend-split-tr { background: var(--transfer); transition: width 0.4s ease; }
-
-.vend-split-leyenda { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
-.vend-leyenda-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding-left: 14px;
-  font-size: 0.76rem;
-  color: var(--muted);
-}
-
-.vend-leyenda-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vend-leyenda-item small { font-weight: 700; opacity: 0.8; }
-
-.vend-leyenda-item strong {
-  font-size: 0.98rem;
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.vend-punto { position: absolute; left: 0; top: 4px; width: 8px; height: 8px; border-radius: 50%; }
-.vend-leyenda-item.ef .vend-punto { background: var(--cash); }
-.vend-leyenda-item.tr .vend-punto { background: var(--transfer); }
-.vend-leyenda-item.ef strong { color: var(--cash); }
-.vend-leyenda-item.tr strong { color: var(--transfer); }
 
 .vend-lista-wrap { display: flex; flex-direction: column; }
 .vend-lista-wrap .lista-scroll { gap: 10px; }
@@ -1791,27 +1989,6 @@ const volver = () => {
   color: #ffb3ba;
 }
 
-.pagos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
-.pago {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 0 8px;
-  background: var(--surface-2);
-  color: var(--muted);
-  border: 1.5px solid var(--line);
-  border-radius: var(--r-md);
-  font-size: 0.92rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
-}
-
-.pago.activo { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
-
 .total-recibir {
   display: flex;
   justify-content: space-between;
@@ -1943,12 +2120,6 @@ const volver = () => {
 .total-hero-label { font-size: 0.85rem; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
 .total-hero-valor { font-size: clamp(1.8rem, 9vw, 2.4rem); line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; word-break: break-word; }
 .total-hero-sub { margin-top: 6px; padding: 4px 12px; background: rgba(0, 0, 0, 0.25); border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
-
-.tarjetas-pagos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.card-metodo { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); font-size: 0.8rem; color: var(--muted); }
-.card-metodo strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
-.card-metodo.efectivo strong { color: var(--cash); }
-.card-metodo.transferencia strong { color: var(--transfer); }
 
 /* Toast */
 .toast {
@@ -2133,25 +2304,8 @@ const volver = () => {
 .bloque-ventas { --bloque: #5aa2ff; --bloque-borde: rgba(21, 112, 239, 0.45); --bloque-fondo: rgba(21, 112, 239, 0.07); }
 .bloque-gastos { --bloque: #ff6b6b; --bloque-borde: rgba(255, 59, 59, 0.45); --bloque-fondo: rgba(255, 59, 59, 0.07); }
 
-.fac-h2 { margin: 16px 0 8px; font-size: 0.9rem; font-weight: 700; }
 .fac-lista { max-height: 230px; }
 .fac-lista-gastos { max-height: 150px; }
-.fac-totales { display: flex; flex-direction: column; gap: 10px; }
-
-.fac-venta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  font-weight: 700;
-  color: var(--muted);
-}
-
-.fac-venta strong { font-size: 1.35rem; color: var(--text); font-variant-numeric: tabular-nums; }
 
 .fac-gasto {
   display: grid;
@@ -2168,7 +2322,7 @@ const volver = () => {
 .fac-suma { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding: 0 4px; font-weight: 700; color: var(--muted); }
 .fac-suma strong { color: var(--text); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 
-.btn-salir { width: 100%; margin-top: 12px; }
+.btn-salir { margin-top: 12px; }
 
 /* Animaciones */
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -2183,6 +2337,130 @@ const volver = () => {
   .toast-check, .sello-check { animation: none; stroke-dashoffset: 0; }
   .ventas * { transition: none !important; }
 }
+
+/* ───────── Meseros ───────── */
+
+/* Avatares con iniciales */
+.mesero-avatar {
+  flex-shrink: 0;
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  color: var(--c);
+  border: 1.5px solid var(--c);
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 800;
+  transition: background 0.15s, color 0.15s;
+}
+
+.mesero-avatar-lg { width: 44px; height: 44px; font-size: 0.95rem; }
+
+/* Selector en el modal de venta */
+.meseros-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.mesero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 6px 16px 6px 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+
+.mesero-chip:active { transform: scale(0.96); }
+.mesero-chip-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.mesero-chip.activo {
+  background: color-mix(in srgb, var(--c) 16%, var(--surface-2));
+  border-color: var(--c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 20%, transparent);
+}
+
+.mesero-chip.activo .mesero-avatar { background: var(--c); color: #fff; }
+
+.sin-meseros-venta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+}
+
+/* Modal de administración de meseros */
+.mesero-add { display: flex; gap: 8px; }
+.mesero-add .input-texto { flex: 1; min-width: 0; }
+
+.mesero-add-btn {
+  flex-shrink: 0;
+  width: 52px; height: 52px;
+  background: var(--grad);
+  color: #fff;
+  border: none;
+  border-radius: var(--r-md);
+  font-size: 1.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(255, 42, 133, 0.3);
+}
+
+.mesero-add-btn:active { transform: scale(0.94); }
+.mesero-error { margin-top: -8px; }
+
+.mesero-fila {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 10px 10px 10px 12px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 10%, #1a1a1d) 0%, #101012 80%);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--c);
+  border-radius: 16px;
+}
+
+.mesero-datos { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+
+.mesero-datos strong {
+  font-size: 0.98rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mesero-datos small { font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.mesero-quitar {
+  flex-shrink: 0;
+  width: 40px; height: 40px;
+  display: grid; place-items: center;
+  background: rgba(255, 95, 109, 0.1);
+  border: 1px solid rgba(255, 95, 109, 0.3);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.mesero-quitar svg {
+  width: 19px; height: 19px;
+  fill: none; stroke: var(--danger); stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+
+.mesero-quitar:active { background: var(--danger); }
+.mesero-quitar:active svg { stroke: #fff; }
 
 /* ───────── Responsive ───────── */
 
@@ -2200,13 +2478,11 @@ const volver = () => {
   .btn-cerrar-turno svg { display: none; }
   .turno-hora { font-size: 0.74rem; }
   .resumen-metodos { grid-template-columns: 1fr; }
-  .tarjetas-pagos { grid-template-columns: 1fr; }
   .gasto-campos { grid-template-columns: 1fr; }
   .acciones { grid-template-columns: 1fr; }
   .modal { padding-left: 12px; padding-right: 12px; }
   .accion-ico { display: none; }
   .btn-accion { padding-left: 14px; }
-  .vend-split-leyenda { grid-template-columns: 1fr; }
   .vend-fila { grid-template-columns: 46px minmax(0, 1fr) auto; column-gap: 10px; padding: 10px; }
   .vend-img-wrap { width: 46px; height: 46px; }
 }
@@ -2226,6 +2502,16 @@ const volver = () => {
   .overlay { align-items: center; padding: 20px; }
   .modal { border-bottom: 1px solid var(--line); border-radius: 24px; padding: 22px; max-height: 90vh; }
   .modal-handle { display: none; }
+}
+
+.neto-valor {
+  color: #ffffff;
+  font-weight: 800;
+  -webkit-text-stroke: 3px #6ee9ff;
+  paint-order: stroke fill;
+  text-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.8),
+    0 0 10px rgba(255, 255, 255, 0.45);
 }
 
 /* Escritorio */
@@ -2248,12 +2534,25 @@ const volver = () => {
     padding: 10px 20px;
   }
   .resumen-metodos { padding: 0 0 0 24px; border-top: none; border-left: 1px dashed var(--line); gap: 12px; }
-  .acciones-header { grid-column: 1 / -1; grid-row: 2; max-width: 560px; }
+  .acciones-header {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 820px;
+  }
+  .btn-meseros { grid-column: auto; }
   .grid-productos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .card-producto:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 10px 24px rgba(255, 42, 133, 0.15); }
 }
+</style>
 
-/* SweetAlert */
-.swal2-popup { border: 1px solid #2e2e2e !important; border-top: 2px solid #ff2a85 !important; border-radius: 20px !important; width: min(92vw, 32em) !important; }
+<!-- SweetAlert vive fuera del componente, por eso estos estilos NO son scoped -->
+<style>
+.swal2-popup {
+  border: 1px solid #2e2e2e !important;
+  border-top: 2px solid #ff2a85 !important;
+  border-radius: 20px !important;
+  width: min(92vw, 32em) !important;
+}
 .swal2-confirm, .swal2-cancel { border-radius: 12px !important; font-weight: 800 !important; }
 </style>

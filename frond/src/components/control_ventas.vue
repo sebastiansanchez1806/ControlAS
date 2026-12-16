@@ -148,6 +148,42 @@
         </template>
       </section>
 
+      <!-- Ventas por mesero (turno en curso) -->
+      <section
+        v-if="hayTurnoAbierto && !primeraCarga && meserosActuales.length"
+        class="meseros"
+        aria-labelledby="titulo-meseros"
+      >
+        <div class="panel-cabecera">
+          <h2 id="titulo-meseros">Ventas por mesero</h2>
+          <span class="panel-sub">
+            {{ meserosActuales.length }} {{ meserosActuales.length === 1 ? 'mesero' : 'meseros' }}
+          </span>
+        </div>
+
+        <div class="meseros-scroll">
+          <button
+            v-for="(m, i) in meserosActuales"
+            :key="m.nombre"
+            type="button"
+            class="mesero-card"
+            :style="{ '--tono': tonoDe(m.nombre), '--i': i }"
+            @click="abrirMesero('actual', m.nombre)"
+          >
+            <span class="mesero-card-top">
+              <span class="avatar">{{ inicialesDe(m.nombre) }}</span>
+              <span v-if="m.puesto === 1 && meserosActuales.length > 1" class="mesero-card-top-badge">★ Top</span>
+            </span>
+            <strong class="mesero-card-nombre">{{ m.nombre }}</strong>
+            <span class="mesero-card-total">$ {{ formatearMoneda(m.total) }}</span>
+            <small class="mesero-card-sub">
+              {{ m.unidades }} {{ m.unidades === 1 ? 'unidad' : 'unidades' }} · {{ m.numVentas }}
+              {{ m.numVentas === 1 ? 'venta' : 'ventas' }}
+            </small>
+          </button>
+        </div>
+      </section>
+
       <!-- Buscador -->
       <div class="buscador">
         <svg class="buscador-icono" viewBox="0 0 24 24" aria-hidden="true">
@@ -158,22 +194,51 @@
           v-model="busqueda"
           type="search"
           class="input-buscador"
-          placeholder="Buscar producto"
-          aria-label="Buscar producto"
+          :placeholder="vista === 'historial' ? 'Buscar producto o mesero' : 'Buscar producto'"
+          :aria-label="vista === 'historial' ? 'Buscar producto o mesero' : 'Buscar producto'"
           autocomplete="off"
         />
       </div>
 
-      <!-- Productos -->
+      <!-- Productos / Historial -->
       <section class="panel" aria-labelledby="titulo-productos">
         <div class="panel-cabecera">
-          <h2 id="titulo-productos">Vendido por producto</h2>
-          <span class="panel-sub">{{ resumenVisibles.length }} de {{ resumenFiltrado.length }}</span>
+          <h2 id="titulo-productos">
+            {{ vista === 'productos' ? 'Vendido por producto' : 'Historial de ventas' }}
+          </h2>
+          <span class="panel-sub">{{ listaVisibles.length }} de {{ listaActiva.length }}</span>
         </div>
 
-        <ul v-if="resumenVisibles.length > 0" class="lista">
+        <!-- Variador -->
+        <div class="segmentado" role="tablist" aria-label="Cambiar vista">
+          <button
+            type="button"
+            role="tab"
+            class="segmentado-btn"
+            :class="{ activo: vista === 'productos' }"
+            :aria-selected="vista === 'productos'"
+            @click="vista = 'productos'"
+          >
+            Por producto
+            <span class="segmentado-cuenta">{{ resumenPorProducto.length }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="segmentado-btn"
+            :class="{ activo: vista === 'historial' }"
+            :aria-selected="vista === 'historial'"
+            @click="vista = 'historial'"
+          >
+            Historial
+            <span class="segmentado-cuenta">{{ historialVentas.length }}</span>
+          </button>
+        </div>
+
+        <!-- Vista: por producto -->
+        <ul v-if="vista === 'productos' && listaVisibles.length > 0" class="lista">
           <li
-            v-for="(item, i) in resumenVisibles"
+            v-for="(item, i) in listaVisibles"
             :key="item.nombre"
             class="fila"
             :class="{ 'fila-podio': item.puesto <= 3 && !busqueda }"
@@ -194,14 +259,51 @@
           </li>
         </ul>
 
+        <!-- Vista: historial -->
+        <ul v-else-if="vista === 'historial' && listaVisibles.length > 0" class="lista">
+          <li
+            v-for="(item, i) in listaVisibles"
+            :key="item.id ?? 'h-' + i"
+            class="fila-hist"
+            :style="{ '--i': i % tamanoLote }"
+          >
+            <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="fila-img" loading="lazy" decoding="async" />
+            <div class="fila-hist-info">
+              <strong class="fila-nombre">{{ item.nombre }}</strong>
+              <span class="fila-hist-meta">
+                <span>{{ item.fecha ? formatearHora(aFecha(item.fecha)) : '--:--' }}</span>
+                <button
+                  type="button"
+                  class="mesero-link"
+                  :style="{ '--tono': tonoDe(item.mesero) }"
+                  @click="abrirMesero('actual', item.mesero)"
+                >
+                  <span class="avatar avatar-xs">{{ inicialesDe(item.mesero) }}</span>
+                  {{ item.mesero }}
+                </button>
+              </span>
+            </div>
+            <span class="fila-hist-der">
+              <strong>$ {{ formatearMoneda(item.subtotal) }}</strong>
+              <small>{{ item.cantidad }} {{ item.cantidad === 1 ? 'unidad' : 'unidades' }}</small>
+            </span>
+          </li>
+        </ul>
+
         <p v-else-if="busqueda" class="vacio">
-          Ningún producto coincide con “{{ busqueda }}”. Prueba con otro nombre.
+          Ningún resultado coincide con “{{ busqueda }}”. Prueba con otro nombre.
         </p>
-        <p v-else class="vacio">Todavía no hay productos vendidos en este turno.</p>
+        <p v-else class="vacio">
+          {{
+            vista === 'productos'
+              ? 'Todavía no hay productos vendidos en este turno.'
+              : 'Todavía no hay ventas registradas en este turno.'
+          }}
+        </p>
 
         <div v-if="hayMasPorCargar" ref="centinela" class="cargando" role="status" aria-live="polite">
           <span class="spinner" aria-hidden="true"></span>
-          Cargando más productos…
+          Cargando más…
         </div>
       </section>
     </main>
@@ -274,62 +376,58 @@
           <span class="hoja-agarre" aria-hidden="true"></span>
           <header class="hoja-cabecera">
             <div>
-              <h2 id="titulo-detalle">Factura de turno</h2>
+              <span class="hoja-etiqueta">Factura</span>
+              <h2 id="titulo-detalle">Cierre de turno</h2>
               <p>
-                {{ formatearFechaHora(new Date(turnoSeleccionado.fecha_inicio)) }}
+                {{ formatearFechaHora(aFecha(turnoSeleccionado.fecha_inicio)) }}
                 →
-                {{ formatearFechaHora(new Date(turnoSeleccionado.fecha_fin)) }}
+                {{ formatearFechaHora(aFecha(turnoSeleccionado.fecha_fin)) }}
               </p>
             </div>
             <button type="button" class="btn-cerrar" @click="cerrarDetalle" aria-label="Cerrar detalle">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
             </button>
           </header>
+
           <div class="hoja-cuerpo">
+            <!-- 1. Neto del turno -->
             <div class="neto">
               <span class="neto-label">Neto del turno</span>
               <strong class="neto-valor">
                 <span class="moneda">$</span>{{ formatearMoneda(turnoSeleccionado.total_neto) }}
               </strong>
-              <span class="neto-formula">
-                <span>Ingresos $ {{ formatearMoneda(turnoSeleccionado.total_ingresos) }}</span>
-                <span class="neto-menos">−</span>
-                <span>Gastos $ {{ formatearMoneda(turnoSeleccionado.total_gastos) }}</span>
+              <span v-if="duracionDe(turnoSeleccionado)" class="neto-duracion">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5" />
+                  <path d="M12 7.5V12l3 2" />
+                </svg>
+                {{ duracionDe(turnoSeleccionado) }} de turno
               </span>
             </div>
 
-            <div class="bloque">
-              <div class="bloque-cabecera">
-                <h3>Productos vendidos</h3>
-                <span>{{ ventasDetalle.length }}</span>
+            <!-- Ingresos / Gastos -->
+            <div class="balance">
+              <div class="balance-item balance-ingresos">
+                <span class="balance-label">Ingresos</span>
+                <strong>$ {{ formatearMoneda(turnoSeleccionado.total_ingresos) }}</strong>
               </div>
-              <ul v-if="ventasDetalle.length" class="items">
-                <li
-                  v-for="(item, i) in ventasDetalle"
-                  :key="item.nombre + i"
-                  class="item-venta"
-                  :style="{ '--i': Math.min(i, 8) }"
-                >
-                  <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
-                  <span class="item-info">
-                    <strong class="item-nombre">{{ item.nombre }}</strong>
-                    <small>{{ item.cantidad }} {{ item.cantidad === 1 ? 'unidad' : 'unidades' }}</small>
-                  </span>
-                  <strong class="item-precio">$ {{ formatearMoneda(item.subtotal) }}</strong>
-                </li>
-              </ul>
-              <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
+              <span class="balance-signo" aria-hidden="true">−</span>
+              <div class="balance-item balance-gastos">
+                <span class="balance-label">Gastos</span>
+                <strong>$ {{ formatearMoneda(turnoSeleccionado.total_gastos) }}</strong>
+              </div>
             </div>
 
+            <!-- 2. Gastos -->
             <div class="bloque">
               <div class="bloque-cabecera">
-                <h3>Gastos</h3>
+                <h3><span class="punto punto-gasto"></span>Gastos</h3>
                 <span>{{ gastosUnicos.length }}</span>
               </div>
 
               <template v-if="gastosUnicos.length">
                 <TransitionGroup name="gasto" tag="ul" class="items">
-                  <li v-for="(g, i) in gastosVisiblesDetalle" :key="g.concepto + '|' + g.precio" class="item-gasto">
+                  <li v-for="g in gastosVisiblesDetalle" :key="g.concepto + '|' + g.precio" class="item-gasto">
                     <span class="item-nombre">{{ g.concepto }}</span>
                     <strong class="item-precio item-precio-gasto">− $ {{ formatearMoneda(g.precio) }}</strong>
                   </li>
@@ -350,9 +448,316 @@
               </template>
               <p v-else class="bloque-vacio">Sin gastos registrados.</p>
             </div>
+
+            <!-- 3. Total vendido por producto (el más vendido primero) -->
+            <div class="bloque">
+              <div class="bloque-cabecera">
+                <h3><span class="punto punto-rosa"></span>Vendido por producto</h3>
+                <span>{{ unidadesDetalle }} {{ unidadesDetalle === 1 ? 'unidad' : 'unidades' }}</span>
+              </div>
+
+              <template v-if="resumenDetalle.length">
+                <TransitionGroup name="gasto" tag="ul" class="items">
+                  <li
+                    v-for="(item, i) in resumenDetalleVisible"
+                    :key="item.nombre"
+                    class="item-ranking"
+                    :class="{ 'item-ranking-podio': item.puesto <= 3 }"
+                    :style="{ '--i': Math.min(i, 8) }"
+                  >
+                    <span class="fila-rank" :class="'rank-' + (item.puesto <= 3 ? item.puesto : 'n')">{{ item.puesto }}</span>
+                    <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
+                    <span class="item-info">
+                      <strong class="item-nombre">{{ item.nombre }}</strong>
+                      <span class="fila-barra" aria-hidden="true">
+                        <span class="fila-barra-fill" :style="{ width: porcentajeDetalle(item) + '%' }"></span>
+                      </span>
+                    </span>
+                    <span class="item-cant">
+                      <strong>{{ item.cantidad }}</strong>
+                      <small>{{ item.cantidad === 1 ? 'vendido' : 'vendidos' }}</small>
+                    </span>
+                  </li>
+                </TransitionGroup>
+
+                <button
+                  v-if="resumenDetalle.length > LIMITE_LISTA"
+                  type="button"
+                  class="ver-mas ver-mas-centro ver-mas-rosa"
+                  :aria-expanded="verTodosRanking"
+                  @click="verTodosRanking = !verTodosRanking"
+                >
+                  {{ verTodosRanking ? 'Ver menos' : `Ver ${resumenDetalle.length - LIMITE_LISTA} más` }}
+                  <svg viewBox="0 0 24 24" aria-hidden="true" :class="{ abierto: verTodosRanking }">
+                    <path d="M6 9.5l6 6 6-6" />
+                  </svg>
+                </button>
+              </template>
+              <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
+            </div>
+
+            <!-- 4. Ventas por mesero -->
+            <div class="bloque">
+              <div class="bloque-cabecera">
+                <h3><span class="punto punto-verde"></span>Ventas por mesero</h3>
+                <span>{{ meserosDetalle.length }}</span>
+              </div>
+
+              <template v-if="meserosDetalle.length">
+                <TransitionGroup name="gasto" tag="ul" class="items">
+                  <li v-for="(m, i) in meserosDetalleVisible" :key="m.nombre">
+                    <button
+                      type="button"
+                      class="mesero-fila"
+                      :class="{ 'item-ranking-podio': m.puesto <= 3 && meserosDetalle.length > 1 }"
+                      :style="{ '--tono': tonoDe(m.nombre), '--i': Math.min(i, 8) }"
+                      @click="abrirMesero('factura', m.nombre)"
+                    >
+                      <span class="fila-rank" :class="'rank-' + (m.puesto <= 3 ? m.puesto : 'n')">{{ m.puesto }}</span>
+                      <span class="avatar">{{ inicialesDe(m.nombre) }}</span>
+                      <span class="item-info">
+                        <strong class="item-nombre">{{ m.nombre }}</strong>
+                        <small>
+                          {{ m.unidades }} {{ m.unidades === 1 ? 'unidad' : 'unidades' }} · {{ m.numVentas }}
+                          {{ m.numVentas === 1 ? 'venta' : 'ventas' }}
+                        </small>
+                        <span class="fila-barra" aria-hidden="true">
+                          <span class="fila-barra-fill barra-mesero" :style="{ width: porcentajeMeseroDetalle(m) + '%' }"></span>
+                        </span>
+                      </span>
+                      <span class="mesero-fila-total">
+                        <strong>$ {{ formatearMoneda(m.total) }}</strong>
+                      </span>
+                      <svg class="factura-flecha" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M9.5 5.5L16 12l-6.5 6.5" />
+                      </svg>
+                    </button>
+                  </li>
+                </TransitionGroup>
+
+                <button
+                  v-if="meserosDetalle.length > LIMITE_LISTA"
+                  type="button"
+                  class="ver-mas ver-mas-centro ver-mas-verde"
+                  :aria-expanded="verTodosMeseros"
+                  @click="verTodosMeseros = !verTodosMeseros"
+                >
+                  {{ verTodosMeseros ? 'Ver menos' : `Ver ${meserosDetalle.length - LIMITE_LISTA} más` }}
+                  <svg viewBox="0 0 24 24" aria-hidden="true" :class="{ abierto: verTodosMeseros }">
+                    <path d="M6 9.5l6 6 6-6" />
+                  </svg>
+                </button>
+              </template>
+              <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
+            </div>
+
+            <!-- 5. Historial de venta -->
+            <div class="bloque">
+              <div class="bloque-cabecera">
+                <h3><span class="punto punto-azul"></span>Historial de venta</h3>
+                <span>{{ ventasDetalle.length }}</span>
+              </div>
+
+              <template v-if="ventasDetalle.length">
+                <TransitionGroup name="gasto" tag="ul" class="items">
+                  <li
+                    v-for="(item, i) in ventasDetalleVisible"
+                    :key="item.nombre + '-' + i"
+                    class="item-venta"
+                    :style="{ '--i': Math.min(i, 8) }"
+                  >
+                    <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
+                    <span class="item-info">
+                      <strong class="item-nombre">{{ item.nombre }}</strong>
+                      <small>
+                        {{ item.fecha ? formatearHora(aFecha(item.fecha)) : '--:--' }}
+                        · {{ nombreMesero(item) }}
+                      </small>
+                      <small class="item-cantidad">{{ item.cantidad }} {{ item.cantidad === 1 ? 'unidad' : 'unidades' }}</small>
+                    </span>
+                    <strong class="item-precio">$ {{ formatearMoneda(item.subtotal) }}</strong>
+                  </li>
+                </TransitionGroup>
+
+                <button
+                  v-if="ventasDetalle.length > LIMITE_LISTA"
+                  type="button"
+                  class="ver-mas ver-mas-centro ver-mas-azul"
+                  :aria-expanded="verTodosHistorialVentas"
+                  @click="verTodosHistorialVentas = !verTodosHistorialVentas"
+                >
+                  {{ verTodosHistorialVentas ? 'Ver menos' : `Ver ${ventasDetalle.length - LIMITE_LISTA} más` }}
+                  <svg viewBox="0 0 24 24" aria-hidden="true" :class="{ abierto: verTodosHistorialVentas }">
+                    <path d="M6 9.5l6 6 6-6" />
+                  </svg>
+                </button>
+              </template>
+              <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
+            </div>
           </div>
+
           <footer class="hoja-pie">
             <button type="button" class="btn-prim" @click="cerrarDetalle">Listo</button>
+          </footer>
+        </section>
+      </div>
+    </Transition>
+
+    <!-- Ventana emergente: detalle de un mesero -->
+    <Transition name="hoja">
+      <div v-if="mostrarMesero" class="hoja-fondo hoja-fondo-mesero" @click.self="cerrarMesero">
+        <section class="hoja hoja-mesero" role="dialog" aria-modal="true" aria-labelledby="titulo-mesero">
+          <span class="hoja-agarre" aria-hidden="true"></span>
+
+          <header class="hoja-cabecera">
+            <div class="mesero-cab" :style="{ '--tono': tonoDe(meseroActivo.nombre) }">
+              <span class="avatar avatar-lg">{{ inicialesDe(meseroActivo.nombre) }}</span>
+              <div class="mesero-cab-texto">
+                <span class="hoja-etiqueta">Mesero {{ indiceMesero + 1 }} de {{ listaMeseros.length }}</span>
+                <h2 id="titulo-mesero">{{ meseroActivo.nombre }}</h2>
+              </div>
+            </div>
+            <button type="button" class="btn-cerrar" @click="cerrarMesero" aria-label="Cerrar mesero">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+            </button>
+          </header>
+
+          <!-- Pestañas para pasar de un mesero a otro -->
+          <nav v-if="listaMeseros.length > 1" class="mesero-tabs" aria-label="Meseros">
+            <button
+              v-for="(m, i) in listaMeseros"
+              :key="m.nombre"
+              type="button"
+              class="mesero-tab"
+              :class="{ activo: i === indiceMesero }"
+              :style="{ '--tono': tonoDe(m.nombre) }"
+              :aria-current="i === indiceMesero ? 'true' : undefined"
+              @click="irAMesero(i)"
+            >
+              <span class="avatar">{{ inicialesDe(m.nombre) }}</span>
+              {{ m.nombre }}
+            </button>
+          </nav>
+
+          <div
+            ref="cuerpoMesero"
+            class="hoja-cuerpo"
+            @touchstart.passive="tocarInicio"
+            @touchend.passive="tocarFin"
+          >
+            <Transition :name="direccion > 0 ? 'desliza-der' : 'desliza-izq'" mode="out-in">
+              <div
+                :key="meseroActivo.nombre"
+                class="mesero-contenido"
+                :style="{ '--tono': tonoDe(meseroActivo.nombre) }"
+              >
+                <!-- Total del mesero -->
+                <div class="mesero-total">
+                  <span class="neto-label">Total vendido</span>
+                  <strong class="mesero-total-valor">
+                    <span class="moneda">$</span>{{ formatearMoneda(meseroActivo.total) }}
+                  </strong>
+                  <div class="mesero-pills">
+                    <span class="pill">
+                      {{ meseroActivo.unidades }} {{ meseroActivo.unidades === 1 ? 'unidad' : 'unidades' }}
+                    </span>
+                    <span class="pill">
+                      {{ meseroActivo.numVentas }} {{ meseroActivo.numVentas === 1 ? 'venta' : 'ventas' }}
+                    </span>
+                    <span v-if="listaMeseros.length > 1" class="pill pill-destacado">
+                      {{ participacionMesero }}% del total
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Variador -->
+                <div class="segmentado segmentado-modal" role="tablist" aria-label="Cambiar vista del mesero">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="segmentado-btn"
+                    :class="{ activo: vistaMesero === 'productos' }"
+                    :aria-selected="vistaMesero === 'productos'"
+                    @click="vistaMesero = 'productos'"
+                  >
+                    Lo que vendió
+                    <span class="segmentado-cuenta">{{ meseroActivo.productos.length }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="segmentado-btn"
+                    :class="{ activo: vistaMesero === 'historial' }"
+                    :aria-selected="vistaMesero === 'historial'"
+                    @click="vistaMesero = 'historial'"
+                  >
+                    Historial
+                    <span class="segmentado-cuenta">{{ meseroActivo.ventas.length }}</span>
+                  </button>
+                </div>
+
+                <ul v-if="vistaMesero === 'productos'" class="items">
+                  <li
+                    v-for="(p, i) in meseroActivo.productos"
+                    :key="p.nombre"
+                    class="item-prod"
+                    :style="{ '--i': Math.min(i, 8) }"
+                  >
+                    <img :src="p.imagen || IMG_VACIA" :alt="p.nombre" class="item-img" loading="lazy" />
+                    <span class="item-info">
+                      <strong class="item-nombre">{{ p.nombre }}</strong>
+                      <span class="fila-barra" aria-hidden="true">
+                        <span class="fila-barra-fill" :style="{ width: porcentajeProductoMesero(p) + '%' }"></span>
+                      </span>
+                    </span>
+                    <span class="item-prod-der">
+                      <strong>× {{ p.cantidad }}</strong>
+                      <small>$ {{ formatearMoneda(p.subtotal) }}</small>
+                    </span>
+                  </li>
+                </ul>
+
+                <ul v-else class="items">
+                  <li
+                    v-for="(item, i) in meseroActivo.ventas"
+                    :key="(item.id ?? 'v') + '-' + i"
+                    class="item-venta"
+                    :style="{ '--i': Math.min(i, 8) }"
+                  >
+                    <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
+                    <span class="item-info">
+                      <strong class="item-nombre">{{ item.nombre }}</strong>
+                      <small>{{ item.fecha ? formatearHora(aFecha(item.fecha)) : '--:--' }}</small>
+                      <small class="item-cantidad">{{ item.cantidad }} {{ item.cantidad === 1 ? 'unidad' : 'unidades' }}</small>
+                    </span>
+                    <strong class="item-precio">$ {{ formatearMoneda(item.subtotal) }}</strong>
+                  </li>
+                </ul>
+              </div>
+            </Transition>
+          </div>
+
+          <footer class="hoja-pie mesero-pie">
+            <button
+              type="button"
+              class="btn-nav"
+              :disabled="listaMeseros.length < 2"
+              @click="moverMesero(-1)"
+              aria-label="Mesero anterior"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg>
+              <span>{{ anteriorNombre || 'Anterior' }}</span>
+            </button>
+            <button
+              type="button"
+              class="btn-nav btn-nav-sig"
+              :disabled="listaMeseros.length < 2"
+              @click="moverMesero(1)"
+              aria-label="Mesero siguiente"
+            >
+              <span>{{ siguienteNombre || 'Siguiente' }}</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5" /></svg>
+            </button>
           </footer>
         </section>
       </div>
@@ -374,6 +779,8 @@ const userStore = useUserStore()
 const IMG_VACIA =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' fill='%232c2830'/%3E%3Cpath d='M7 16l3.5-4 2.5 3 2-2 2 3' fill='none' stroke='%23a39ca8' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
 
+const SIN_MESERO = 'Sin mesero'
+
 const barId = computed(() => route.params.barId || route.query.barId)
 
 /* ---------- Estado ---------- */
@@ -391,10 +798,19 @@ const busqueda = ref('')
 const tamanoLote = 8
 const limiteVisible = ref(tamanoLote)
 
+/* Vista del panel principal: 'productos' | 'historial' */
+const vista = ref('productos')
+
 /* Gastos: ver más / ver menos */
 const LIMITE_GASTOS = 3
 const verTodosGastos = ref(false)
 const verTodosGastosDetalle = ref(false)
+
+/* Listas de la factura: ver más / ver menos */
+const LIMITE_LISTA = 5
+const verTodosRanking = ref(false)
+const verTodosHistorialVentas = ref(false)
+const verTodosMeseros = ref(false)
 
 const gastosVisiblesActuales = computed(() =>
   verTodosGastos.value ? gastosActuales.value : gastosActuales.value.slice(0, LIMITE_GASTOS)
@@ -444,7 +860,125 @@ const contadorNeto = crearContador(netoParcial)
 const ventaMostrada = contadorVenta.mostrado
 const netoMostrado = contadorNeto.mostrado
 
-/* ---------- Productos ---------- */
+/* ---------- Formatos ---------- */
+const formatearMoneda = (valor) => new Intl.NumberFormat('es-CO').format(valor || 0)
+
+const formatearFechaHora = (d) =>
+  d && !isNaN(d)
+    ? new Intl.DateTimeFormat('es-CO', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      }).format(d)
+    : '—'
+
+const formatearHora = (d) =>
+  d && !isNaN(d)
+    ? new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
+    : '—'
+
+// new Date(null) da 1970, así que se descarta null/vacío antes de convertir
+const aFecha = (v) => {
+  if (v === null || v === undefined || v === '') return null
+  const d = new Date(v)
+  return isNaN(d) ? null : d
+}
+
+const diaDe = (v) => {
+  const d = aFecha(v)
+  return d ? d.getDate() : '—'
+}
+
+const mesDe = (v) => {
+  const d = aFecha(v)
+  return d ? new Intl.DateTimeFormat('es-CO', { month: 'short' }).format(d).replace('.', '') : ''
+}
+
+const horaDe = (v) => formatearHora(aFecha(v))
+
+const duracionDe = (t) => {
+  const ini = aFecha(t.fecha_inicio)
+  const fin = aFecha(t.fecha_fin)
+  if (!ini || !fin) return ''
+  const ms = fin - ini
+  if (!(ms > 0)) return ''
+  const h = Math.floor(ms / 3600000)
+  const m = Math.round((ms % 3600000) / 60000)
+  return h ? `${h} h ${m} min` : `${m} min`
+}
+
+/* ---------- Meseros: utilidades ---------- */
+const nombreMesero = (v) => {
+  const m = v?.mesero_nombre ?? v?.nombre_mesero ?? v?.mesero
+  const n = typeof m === 'object' && m !== null ? m.nombre : m
+  const limpio = String(n ?? '').trim()
+  return limpio || SIN_MESERO
+}
+
+// Un color estable por mesero (a partir de su nombre)
+const tonoDe = (nombre) => {
+  let h = 0
+  for (const c of String(nombre)) h = (h * 31 + c.codePointAt(0)) % 360
+  return (h + 200) % 360
+}
+
+const inicialesDe = (nombre) => {
+  const p = String(nombre).trim().split(/\s+/).filter(Boolean)
+  if (!p.length) return '?'
+  return ((p[0][0] || '') + (p.length > 1 ? p[1][0] || '' : '')).toUpperCase()
+}
+
+// Más reciente primero (por fecha; si no hay, por id)
+const ordenarRecientes = (a, b) => {
+  const fa = a.fecha ? new Date(a.fecha).getTime() || 0 : 0
+  const fb = b.fecha ? new Date(b.fecha).getTime() || 0 : 0
+  if (fa || fb) return fb - fa
+  return (Number(b.id) || 0) - (Number(a.id) || 0)
+}
+
+// Agrupa ventas normalizadas {nombre, imagen, cantidad, subtotal, mesero, fecha}
+const agruparPorMesero = (lista) => {
+  const mapa = new Map()
+  for (const v of lista) {
+    const nombre = v.mesero || SIN_MESERO
+    let m = mapa.get(nombre)
+    if (!m) {
+      m = { nombre, total: 0, unidades: 0, numVentas: 0, productos: new Map(), ventas: [] }
+      mapa.set(nombre, m)
+    }
+    const cant = Number(v.cantidad) || 0
+    const sub = Number(v.subtotal) || 0
+    m.total += sub
+    m.unidades += cant
+    m.numVentas += 1
+    m.ventas.push(v)
+    const p = m.productos.get(v.nombre)
+    if (p) {
+      p.cantidad += cant
+      p.subtotal += sub
+      if (!p.imagen && v.imagen) p.imagen = v.imagen
+    } else {
+      m.productos.set(v.nombre, {
+        nombre: v.nombre,
+        imagen: v.imagen || '',
+        cantidad: cant,
+        subtotal: sub
+      })
+    }
+  }
+  return Array.from(mapa.values())
+    .map((m) => ({
+      ...m,
+      productos: Array.from(m.productos.values()).sort((a, b) => b.cantidad - a.cantidad),
+      ventas: [...m.ventas].sort(ordenarRecientes)
+    }))
+    .sort((a, b) => b.total - a.total)
+    .map((m, i) => ({ ...m, puesto: i + 1 }))
+}
+
+/* ---------- Productos (turno en curso) ---------- */
 const resumenPorProducto = computed(() => {
   const mapa = {}
   for (const venta of ventasRealizadas.value) {
@@ -467,14 +1001,45 @@ const maxVendido = computed(() => resumenPorProducto.value[0]?.cantidadVendida |
 const porcentajeDe = (item) =>
   Math.max(6, Math.round((item.cantidadVendida / maxVendido.value) * 100))
 
+/* Ventas normalizadas del turno en curso */
+const ventasActualesNorm = computed(() =>
+  ventasRealizadas.value.map((v) => ({
+    id: v.id,
+    nombre: v.producto,
+    imagen: v.imagen,
+    cantidad: v.cantidad,
+    subtotal: v.total,
+    mesero: v.mesero,
+    fecha: v.fecha
+  }))
+)
+
+const historialVentas = computed(() => [...ventasActualesNorm.value].sort(ordenarRecientes))
+
+const meserosActuales = computed(() => agruparPorMesero(ventasActualesNorm.value))
+
+/* Lista activa según la vista + búsqueda */
 const resumenFiltrado = computed(() => {
   const q = busqueda.value.toLowerCase().trim()
   if (!q) return resumenPorProducto.value
   return resumenPorProducto.value.filter((item) => item.nombre.toLowerCase().includes(q))
 })
 
-const resumenVisibles = computed(() => resumenFiltrado.value.slice(0, limiteVisible.value))
-const hayMasPorCargar = computed(() => limiteVisible.value < resumenFiltrado.value.length)
+const historialFiltrado = computed(() => {
+  const q = busqueda.value.toLowerCase().trim()
+  if (!q) return historialVentas.value
+  return historialVentas.value.filter(
+    (item) =>
+      String(item.nombre).toLowerCase().includes(q) || String(item.mesero).toLowerCase().includes(q)
+  )
+})
+
+const listaActiva = computed(() =>
+  vista.value === 'productos' ? resumenFiltrado.value : historialFiltrado.value
+)
+
+const listaVisibles = computed(() => listaActiva.value.slice(0, limiteVisible.value))
+const hayMasPorCargar = computed(() => limiteVisible.value < listaActiva.value.length)
 
 /* ---------- Scroll infinito ---------- */
 const centinela = ref(null)
@@ -503,61 +1068,77 @@ const observar = () => {
 }
 
 watch([centinela, limiteVisible], () => nextTick(observar), { flush: 'post' })
-watch(busqueda, () => {
+watch([busqueda, vista], () => {
   limiteVisible.value = tamanoLote
 })
-
-/* ---------- Formatos ---------- */
-const formatearMoneda = (valor) => new Intl.NumberFormat('es-CO').format(valor || 0)
-
-const formatearFechaHora = (d) =>
-  d && !isNaN(d)
-    ? new Intl.DateTimeFormat('es-CO', {
-        day: 'numeric',
-        month: 'short',
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true
-      }).format(d)
-    : '—'
-
-const formatearHora = (d) =>
-  d && !isNaN(d)
-    ? new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
-    : '—'
-
-const aFecha = (v) => {
-  const d = new Date(v)
-  return isNaN(d) ? null : d
-}
-
-const diaDe = (v) => {
-  const d = aFecha(v)
-  return d ? d.getDate() : '—'
-}
-
-const mesDe = (v) => {
-  const d = aFecha(v)
-  return d ? new Intl.DateTimeFormat('es-CO', { month: 'short' }).format(d).replace('.', '') : ''
-}
-
-const horaDe = (v) => formatearHora(aFecha(v))
-
-const duracionDe = (t) => {
-  const ini = aFecha(t.fecha_inicio)
-  const fin = aFecha(t.fecha_fin)
-  if (!ini || !fin) return ''
-  const ms = fin - ini
-  if (!(ms > 0)) return ''
-  const h = Math.floor(ms / 3600000)
-  const m = Math.round((ms % 3600000) / 60000)
-  return h ? `${h} h ${m} min` : `${m} min`
-}
 
 /* ---------- Detalle de factura ---------- */
 const turnoSeleccionado = ref(null)
 
+// Historial de venta: tal como llegó del servidor
 const ventasDetalle = computed(() => turnoSeleccionado.value?.ventas || [])
+
+const ventasDetalleVisible = computed(() =>
+  verTodosHistorialVentas.value ? ventasDetalle.value : ventasDetalle.value.slice(0, LIMITE_LISTA)
+)
+
+// Total vendido por producto, el más vendido primero
+const resumenDetalle = computed(() => {
+  const mapa = new Map()
+  for (const v of ventasDetalle.value) {
+    const actual = mapa.get(v.nombre)
+    if (actual) {
+      actual.cantidad += Number(v.cantidad) || 0
+      actual.subtotal += Number(v.subtotal) || 0
+      if (!actual.imagen && v.imagen) actual.imagen = v.imagen
+    } else {
+      mapa.set(v.nombre, {
+        nombre: v.nombre,
+        imagen: v.imagen || '',
+        cantidad: Number(v.cantidad) || 0,
+        subtotal: Number(v.subtotal) || 0
+      })
+    }
+  }
+  return Array.from(mapa.values())
+    .sort((a, b) => b.cantidad - a.cantidad)
+    .map((item, i) => ({ ...item, puesto: i + 1 }))
+})
+
+const resumenDetalleVisible = computed(() =>
+  verTodosRanking.value ? resumenDetalle.value : resumenDetalle.value.slice(0, LIMITE_LISTA)
+)
+
+const unidadesDetalle = computed(() =>
+  resumenDetalle.value.reduce((suma, p) => suma + p.cantidad, 0)
+)
+
+const maxDetalle = computed(() => resumenDetalle.value[0]?.cantidad || 1)
+const porcentajeDetalle = (item) =>
+  Math.max(6, Math.round((item.cantidad / maxDetalle.value) * 100))
+
+/* Meseros de la factura */
+const ventasDetalleNorm = computed(() =>
+  ventasDetalle.value.map((v) => ({
+    id: v.id,
+    nombre: v.nombre,
+    imagen: v.imagen,
+    cantidad: v.cantidad,
+    subtotal: v.subtotal,
+    mesero: nombreMesero(v),
+    fecha: v.fecha
+  }))
+)
+
+const meserosDetalle = computed(() => agruparPorMesero(ventasDetalleNorm.value))
+
+const meserosDetalleVisible = computed(() =>
+  verTodosMeseros.value ? meserosDetalle.value : meserosDetalle.value.slice(0, LIMITE_LISTA)
+)
+
+const maxMeseroDetalle = computed(() => meserosDetalle.value[0]?.total || 1)
+const porcentajeMeseroDetalle = (m) =>
+  Math.max(6, Math.round((m.total / maxMeseroDetalle.value) * 100))
 
 const gastosUnicos = computed(() => {
   if (!turnoSeleccionado.value?.gastos) return []
@@ -572,6 +1153,95 @@ const gastosUnicos = computed(() => {
 const gastosVisiblesDetalle = computed(() =>
   verTodosGastosDetalle.value ? gastosUnicos.value : gastosUnicos.value.slice(0, LIMITE_GASTOS)
 )
+
+/* ---------- Ventana emergente de mesero ---------- */
+const meseroModal = ref(null) // { origen: 'actual' | 'factura', nombre }
+const direccion = ref(1)
+const vistaMesero = ref('productos')
+const cuerpoMesero = ref(null)
+
+const listaMeseros = computed(() =>
+  meseroModal.value?.origen === 'factura' ? meserosDetalle.value : meserosActuales.value
+)
+
+const indiceMesero = computed(() =>
+  listaMeseros.value.findIndex((m) => m.nombre === meseroModal.value?.nombre)
+)
+
+const meseroActivo = computed(() => listaMeseros.value[indiceMesero.value] || null)
+const mostrarMesero = computed(() => !!meseroModal.value && !!meseroActivo.value)
+
+const totalMeseros = computed(() => listaMeseros.value.reduce((s, m) => s + m.total, 0))
+const participacionMesero = computed(() =>
+  totalMeseros.value > 0 && meseroActivo.value
+    ? Math.round((meseroActivo.value.total / totalMeseros.value) * 100)
+    : 0
+)
+
+const maxProductoMesero = computed(() => meseroActivo.value?.productos[0]?.cantidad || 1)
+const porcentajeProductoMesero = (p) =>
+  Math.max(6, Math.round((p.cantidad / maxProductoMesero.value) * 100))
+
+const anteriorNombre = computed(() => {
+  const l = listaMeseros.value
+  if (l.length < 2 || indiceMesero.value < 0) return ''
+  return l[(indiceMesero.value - 1 + l.length) % l.length].nombre
+})
+
+const siguienteNombre = computed(() => {
+  const l = listaMeseros.value
+  if (l.length < 2 || indiceMesero.value < 0) return ''
+  return l[(indiceMesero.value + 1) % l.length].nombre
+})
+
+const abrirMesero = (origen, nombre) => {
+  vistaMesero.value = 'productos'
+  direccion.value = 1
+  meseroModal.value = { origen, nombre }
+}
+
+const cerrarMesero = () => {
+  meseroModal.value = null
+}
+
+const irAMesero = (i) => {
+  const l = listaMeseros.value
+  if (i < 0 || i >= l.length || i === indiceMesero.value) return
+  direccion.value = i > indiceMesero.value ? 1 : -1
+  meseroModal.value = { ...meseroModal.value, nombre: l[i].nombre }
+}
+
+const moverMesero = (paso) => {
+  const l = listaMeseros.value
+  if (l.length < 2 || indiceMesero.value < 0) return
+  direccion.value = paso
+  const i = (indiceMesero.value + paso + l.length) % l.length
+  meseroModal.value = { ...meseroModal.value, nombre: l[i].nombre }
+}
+
+// Deslizar el dedo para cambiar de mesero
+let toqueX = null
+const tocarInicio = (e) => {
+  toqueX = e.touches?.[0]?.clientX ?? null
+}
+const tocarFin = (e) => {
+  if (toqueX === null) return
+  const x = e.changedTouches?.[0]?.clientX ?? toqueX
+  const dx = x - toqueX
+  toqueX = null
+  if (Math.abs(dx) > 70) moverMesero(dx < 0 ? 1 : -1)
+}
+
+watch(indiceMesero, () => {
+  nextTick(() => {
+    if (cuerpoMesero.value) cuerpoMesero.value.scrollTop = 0
+    document.querySelector('.mesero-tab.activo')?.scrollIntoView({
+      inline: 'center',
+      block: 'nearest',
+      behavior: prefiereMenosMovimiento() ? 'auto' : 'smooth'
+    })
+  })
+})
 
 /* ---------- Datos del turno abierto ---------- */
 const cargarDatos = async () => {
@@ -592,7 +1262,9 @@ const cargarDatos = async () => {
         producto: v.nombre_producto,
         imagen: v.imagen || IMG_VACIA,
         cantidad: v.cantidad,
-        total: v.subtotal
+        total: v.subtotal,
+        mesero: nombreMesero(v),
+        fecha: v.fecha || v.fecha_venta || v.created_at || null
       }))
     } else {
       hayTurnoAbierto.value = false
@@ -654,18 +1326,28 @@ const cerrarHistorial = () => {
 
 const verDetalle = (turno) => {
   verTodosGastosDetalle.value = false
+  verTodosRanking.value = false
+  verTodosHistorialVentas.value = false
+  verTodosMeseros.value = false
   turnoSeleccionado.value = turno
 }
 
 const cerrarDetalle = () => {
+  meseroModal.value = null
   turnoSeleccionado.value = null
 }
 
-watch([mostrarHistorial, turnoSeleccionado], ([hist, det]) => {
-  document.body.style.overflow = hist || det ? 'hidden' : ''
+watch([mostrarHistorial, turnoSeleccionado, mostrarMesero], ([hist, det, mes]) => {
+  document.body.style.overflow = hist || det || mes ? 'hidden' : ''
 })
 
 const alTeclear = (e) => {
+  if (mostrarMesero.value) {
+    if (e.key === 'Escape') cerrarMesero()
+    else if (e.key === 'ArrowRight') moverMesero(1)
+    else if (e.key === 'ArrowLeft') moverMesero(-1)
+    return
+  }
   if (e.key !== 'Escape') return
   if (turnoSeleccionado.value) cerrarDetalle()
   else if (mostrarHistorial.value) cerrarHistorial()
@@ -706,6 +1388,7 @@ onBeforeUnmount(() => {
   --rosa: #ff2a85;
   --rosa-claro: #ff7ab5;
   --azul: #5b9bff;
+  --verde: #3ddc97;
   --ambar: #ffb547;
   --oro: #ffc94d;
   --plata: #cfd3dc;
@@ -1241,6 +1924,9 @@ onBeforeUnmount(() => {
 }
 
 .punto-gasto { background: var(--ambar); box-shadow: 0 0 10px rgba(255, 181, 71, 0.6); }
+.punto-rosa { background: var(--rosa); box-shadow: 0 0 10px rgba(255, 42, 133, 0.6); }
+.punto-azul { background: var(--azul); box-shadow: 0 0 10px rgba(91, 155, 255, 0.6); }
+.punto-verde { background: var(--verde); box-shadow: 0 0 10px rgba(61, 220, 151, 0.6); }
 
 .gastos-lista {
   position: relative;
@@ -1319,7 +2005,34 @@ onBeforeUnmount(() => {
   margin: 12px auto 0;
 }
 
-/* Animación al mostrar / ocultar gastos */
+.ver-mas-rosa {
+  border-color: rgba(255, 42, 133, 0.45);
+  color: var(--rosa-claro);
+}
+
+.ver-mas-rosa:active {
+  background: rgba(255, 42, 133, 0.12);
+}
+
+.ver-mas-azul {
+  border-color: rgba(91, 155, 255, 0.45);
+  color: var(--azul);
+}
+
+.ver-mas-azul:active {
+  background: rgba(91, 155, 255, 0.12);
+}
+
+.ver-mas-verde {
+  border-color: rgba(61, 220, 151, 0.45);
+  color: var(--verde);
+}
+
+.ver-mas-verde:active {
+  background: rgba(61, 220, 151, 0.12);
+}
+
+/* Animación al mostrar / ocultar gastos y listas */
 .gasto-enter-active,
 .gasto-leave-active {
   transition: opacity 0.25s ease, transform 0.3s var(--ease);
@@ -1339,6 +2052,139 @@ onBeforeUnmount(() => {
 
 .gasto-move {
   transition: transform 0.3s var(--ease);
+}
+
+/* ---------- Avatares de mesero ---------- */
+.avatar {
+  --tono: 330;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: hsl(var(--tono) 90% 78%);
+  background: hsl(var(--tono) 80% 55% / 0.16);
+  border: 1px solid hsl(var(--tono) 80% 62% / 0.45);
+}
+
+.avatar-lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  font-size: 1.05rem;
+}
+
+.avatar-xs {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 0.55rem;
+}
+
+/* ---------- Ventas por mesero (turno en curso) ---------- */
+.meseros {
+  animation: aparecer 0.6s var(--ease) 0.08s both;
+}
+
+.meseros .panel-cabecera {
+  padding: 0 4px 10px;
+}
+
+.meseros .panel-cabecera h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.meseros-scroll {
+  display: flex;
+  gap: 10px;
+  margin: 0 -14px;
+  padding: 2px 14px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.meseros-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.mesero-card {
+  --tono: 330;
+  flex: none;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 162px;
+  padding: 12px;
+  text-align: left;
+  color: var(--texto);
+  background:
+    linear-gradient(160deg, hsl(var(--tono) 80% 55% / 0.16), transparent 70%),
+    var(--superficie);
+  border: 1px solid hsl(var(--tono) 80% 62% / 0.38);
+  border-radius: 20px;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s;
+  animation: aparecer 0.45s var(--ease) both;
+  animation-delay: calc(var(--i) * 60ms);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mesero-card:active {
+  transform: scale(0.96);
+  border-color: hsl(var(--tono) 80% 62% / 0.9);
+}
+
+.mesero-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.mesero-card-top-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 201, 77, 0.16);
+  border: 1px solid rgba(255, 201, 77, 0.45);
+  color: var(--oro);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.mesero-card-nombre {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.mesero-card-total {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: hsl(var(--tono) 90% 78%);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.mesero-card-sub {
+  font-size: 0.72rem;
+  color: var(--texto-suave);
 }
 
 /* ---------- Buscador ---------- */
@@ -1389,7 +2235,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 4px rgba(255, 42, 133, 0.16);
 }
 
-/* ---------- Panel de productos ---------- */
+/* ---------- Panel de productos / historial ---------- */
 .panel {
   padding: 16px 12px 12px;
   background: var(--superficie);
@@ -1415,6 +2261,59 @@ onBeforeUnmount(() => {
   font-size: 0.8rem;
   color: var(--texto-suave);
   white-space: nowrap;
+}
+
+/* Variador (segmentado) */
+.segmentado {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 4px;
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+  border-radius: 16px;
+}
+
+.segmentado-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  background: transparent;
+  border: none;
+  border-radius: 12px;
+  color: var(--texto-suave);
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.segmentado-btn:active {
+  transform: scale(0.97);
+}
+
+.segmentado-btn.activo {
+  background: linear-gradient(135deg, #ff2a85 0%, #ff5fa2 100%);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(255, 42, 133, 0.3);
+}
+
+.segmentado-cuenta {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.segmentado-btn.activo .segmentado-cuenta {
+  background: rgba(0, 0, 0, 0.25);
 }
 
 .lista {
@@ -1532,6 +2431,82 @@ onBeforeUnmount(() => {
   color: var(--texto-suave);
 }
 
+/* Historial (panel principal) */
+.fila-hist {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: var(--superficie-2);
+  border-left: 3px solid var(--azul);
+  border-radius: 16px;
+  animation: aparecer 0.45s var(--ease) both;
+  animation-delay: calc(var(--i) * 45ms);
+}
+
+.fila-hist-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fila-hist-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+  font-variant-numeric: tabular-nums;
+}
+
+.mesero-link {
+  --tono: 330;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 9px 2px 3px;
+  background: hsl(var(--tono) 80% 55% / 0.14);
+  border: 1px solid hsl(var(--tono) 80% 62% / 0.4);
+  border-radius: 999px;
+  color: hsl(var(--tono) 90% 80%);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mesero-link:active {
+  transform: scale(0.96);
+}
+
+.fila-hist-der {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.fila-hist-der strong {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--azul);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fila-hist-der small {
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: var(--texto-suave);
+}
+
 .cargando {
   display: flex;
   align-items: center;
@@ -1585,6 +2560,10 @@ onBeforeUnmount(() => {
   z-index: 60;
 }
 
+.hoja-fondo-mesero {
+  z-index: 70;
+}
+
 .hoja {
   display: flex;
   flex-direction: column;
@@ -1622,6 +2601,20 @@ onBeforeUnmount(() => {
 
 .hoja-cabecera > div {
   min-width: 0;
+}
+
+.hoja-etiqueta {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 42, 133, 0.14);
+  border: 1px solid rgba(255, 42, 133, 0.4);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rosa-claro);
 }
 
 .hoja-cabecera h2 {
@@ -1857,7 +2850,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 24px 16px;
+  padding: 26px 16px 22px;
   text-align: center;
   background:
     radial-gradient(300px 140px at 50% 0%, rgba(255, 255, 255, 0.2), transparent 70%),
@@ -1897,50 +2890,123 @@ onBeforeUnmount(() => {
   color: rgba(255, 255, 255, 0.8);
 }
 
-.neto-formula {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 8px;
-  margin-top: 6px;
-  padding: 6px 12px;
+.neto-duracion {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(0, 0, 0, 0.22);
   font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.neto-duracion svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Ingresos − Gastos */
+.balance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  animation: aparecer 0.5s var(--ease) 0.08s both;
+}
+
+.balance-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+}
+
+.balance-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.balance-item strong {
+  font-size: 1rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.neto-menos {
-  opacity: 0.7;
+.balance-ingresos {
+  background: rgba(91, 155, 255, 0.08);
+  border-color: rgba(91, 155, 255, 0.35);
 }
 
+.balance-ingresos strong {
+  color: var(--azul);
+}
+
+.balance-gastos {
+  background: rgba(255, 181, 71, 0.07);
+  border-color: rgba(255, 181, 71, 0.35);
+}
+
+.balance-gastos strong {
+  color: var(--ambar);
+}
+
+.balance-signo {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--texto-suave);
+}
+
+/* Bloques (gastos, vendido por producto, meseros, historial) */
 .bloque {
-  margin-top: 22px;
+  margin-top: 14px;
+  padding: 14px 12px 12px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 22px;
 }
 
 .bloque-cabecera {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px 10px;
+  gap: 8px;
+  padding: 0 4px 12px;
 }
 
 .bloque-cabecera h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   margin: 0;
-  font-size: 1.02rem;
+  font-size: 1rem;
   font-weight: 800;
 }
 
-.bloque-cabecera span {
+.bloque-cabecera > span {
   min-width: 26px;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   background: var(--superficie-2);
   border: 1px solid var(--borde);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   text-align: center;
+  white-space: nowrap;
   color: var(--texto-suave);
 }
 
@@ -1965,6 +3031,7 @@ onBeforeUnmount(() => {
   list-style: none;
 }
 
+/* Historial de venta */
 .item-venta {
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr) auto;
@@ -1972,9 +3039,69 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 10px;
   background: var(--superficie-2);
+  border-left: 3px solid var(--azul);
   border-radius: 14px;
   animation: aparecer 0.4s var(--ease) both;
   animation-delay: calc(var(--i) * 40ms + 150ms);
+}
+
+.item-venta .item-precio {
+  color: var(--azul);
+}
+
+.item-venta .item-info small {
+  display: block;
+  line-height: 1.3;
+}
+
+.item-venta .item-cantidad {
+  opacity: 0.75;
+  font-size: 0.72rem;
+}
+
+/* Vendido por producto (ranking) */
+.item-ranking {
+  display: grid;
+  grid-template-columns: 26px 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: var(--superficie-2);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  animation: aparecer 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 40ms + 150ms);
+}
+
+.item-ranking-podio {
+  border-color: rgba(255, 42, 133, 0.28);
+  background:
+    linear-gradient(90deg, rgba(255, 42, 133, 0.08), transparent 60%),
+    var(--superficie-2);
+}
+
+.item-ranking .item-info {
+  gap: 8px;
+}
+
+.item-cant {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+}
+
+.item-cant strong {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--rosa-claro);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-cant small {
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: var(--texto-suave);
 }
 
 .item-img {
@@ -2034,6 +3161,71 @@ onBeforeUnmount(() => {
   color: var(--ambar);
 }
 
+/* Fila de mesero dentro de la factura */
+.mesero-fila {
+  --tono: 330;
+  display: grid;
+  grid-template-columns: 26px 40px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  background: var(--superficie-2);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--texto);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.1s, background 0.15s;
+  animation: aparecer 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 40ms + 150ms);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mesero-fila:active {
+  transform: scale(0.985);
+  border-color: hsl(var(--tono) 80% 62% / 0.8);
+}
+
+@media (hover: hover) {
+  .mesero-fila:hover {
+    border-color: hsl(var(--tono) 80% 62% / 0.6);
+    background: #25212a;
+  }
+  .mesero-fila:hover .factura-flecha {
+    transform: translateX(3px);
+    stroke: hsl(var(--tono) 90% 78%);
+  }
+}
+
+.mesero-fila.item-ranking-podio {
+  border-color: hsl(var(--tono) 80% 62% / 0.3);
+  background:
+    linear-gradient(90deg, hsl(var(--tono) 80% 55% / 0.1), transparent 60%),
+    var(--superficie-2);
+}
+
+.mesero-fila .item-info {
+  gap: 4px;
+}
+
+.mesero-fila-total strong {
+  font-size: 1rem;
+  font-weight: 800;
+  color: hsl(var(--tono) 90% 78%);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mesero-fila .factura-flecha {
+  width: 16px;
+  height: 16px;
+}
+
+.barra-mesero {
+  background: linear-gradient(90deg, hsl(var(--tono) 85% 55%), hsl(var(--tono) 90% 72%));
+}
+
 .btn-prim {
   width: 100%;
   min-height: 52px;
@@ -2052,6 +3244,287 @@ onBeforeUnmount(() => {
 .btn-prim:active {
   transform: scale(0.97);
 }
+
+/* =====================================================
+   Ventana emergente de mesero
+   ===================================================== */
+.hoja-mesero {
+  border-top-color: var(--verde);
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5), 0 -2px 30px rgba(61, 220, 151, 0.14);
+}
+
+.mesero-cab {
+  --tono: 330;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mesero-cab-texto {
+  min-width: 0;
+}
+
+.mesero-cab-texto h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mesero-cab .hoja-etiqueta {
+  background: hsl(var(--tono) 80% 55% / 0.14);
+  border-color: hsl(var(--tono) 80% 62% / 0.4);
+  color: hsl(var(--tono) 90% 80%);
+}
+
+/* Pestañas para saltar entre meseros */
+.mesero-tabs {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--borde);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mesero-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.mesero-tab {
+  --tono: 330;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 13px 5px 5px;
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mesero-tab:active {
+  transform: scale(0.96);
+}
+
+.mesero-tab .avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 0.62rem;
+}
+
+.mesero-tab.activo {
+  color: var(--texto);
+  border-color: hsl(var(--tono) 80% 62% / 0.85);
+  background: hsl(var(--tono) 80% 55% / 0.18);
+}
+
+/* Contenido del mesero */
+.mesero-contenido {
+  --tono: 330;
+}
+
+.mesero-total {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 22px 16px 18px;
+  text-align: center;
+  background:
+    radial-gradient(300px 140px at 50% 0%, hsl(var(--tono) 90% 70% / 0.28), transparent 70%),
+    var(--superficie-2);
+  border: 1px solid hsl(var(--tono) 80% 62% / 0.45);
+  border-radius: 22px;
+}
+
+.mesero-total .neto-label {
+  color: var(--texto-suave);
+}
+
+.mesero-total-valor {
+  font-size: clamp(1.9rem, 9vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--texto);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.mesero-total-valor .moneda {
+  color: hsl(var(--tono) 90% 78%);
+}
+
+.mesero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--texto-suave);
+}
+
+.pill-destacado {
+  background: hsl(var(--tono) 80% 55% / 0.16);
+  border-color: hsl(var(--tono) 80% 62% / 0.45);
+  color: hsl(var(--tono) 90% 80%);
+}
+
+.segmentado-modal {
+  margin: 14px 0 12px;
+}
+
+.mesero-contenido .segmentado-btn.activo {
+  background: linear-gradient(135deg, hsl(var(--tono) 85% 52%), hsl(var(--tono) 85% 62%));
+  box-shadow: 0 4px 14px hsl(var(--tono) 85% 52% / 0.3);
+}
+
+/* Productos vendidos por el mesero */
+.item-prod {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: var(--superficie-2);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  animation: aparecer 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 40ms + 100ms);
+}
+
+.item-prod .item-info {
+  gap: 8px;
+}
+
+.item-prod-der {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.item-prod-der strong {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: hsl(var(--tono) 90% 78%);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.item-prod-der small {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--texto-suave);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mesero-contenido .fila-barra-fill {
+  background: linear-gradient(90deg, hsl(var(--tono) 85% 55%), hsl(var(--tono) 90% 72%));
+}
+
+.mesero-contenido .item-venta {
+  border-left-color: hsl(var(--tono) 80% 62%);
+}
+
+.mesero-contenido .item-venta .item-precio {
+  color: hsl(var(--tono) 90% 78%);
+}
+
+/* Navegación anterior / siguiente */
+.mesero-pie {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  color: var(--texto);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s, opacity 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-nav span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.btn-nav-sig {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.btn-nav svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-nav:active:not(:disabled) {
+  transform: scale(0.96);
+  border-color: var(--verde);
+}
+
+.btn-nav:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Deslizar entre meseros */
+.desliza-der-enter-active,
+.desliza-der-leave-active,
+.desliza-izq-enter-active,
+.desliza-izq-leave-active {
+  transition: opacity 0.18s ease, transform 0.22s var(--ease);
+}
+
+.desliza-der-enter-from { opacity: 0; transform: translateX(28px); }
+.desliza-der-leave-to { opacity: 0; transform: translateX(-28px); }
+.desliza-izq-enter-from { opacity: 0; transform: translateX(-28px); }
+.desliza-izq-leave-to { opacity: 0; transform: translateX(28px); }
 
 /* ---------- Transiciones de las hojas ---------- */
 .hoja-enter-active,
@@ -2105,6 +3578,19 @@ onBeforeUnmount(() => {
   .factura-total strong {
     font-size: 0.92rem;
   }
+  .balance-item strong {
+    font-size: 0.92rem;
+  }
+  .mesero-fila {
+    grid-template-columns: 26px 40px minmax(0, 1fr) auto;
+  }
+  .mesero-fila .factura-flecha {
+    display: none;
+  }
+  .segmentado-btn {
+    font-size: 0.8rem;
+    padding: 0 6px;
+  }
 }
 
 @media (max-width: 360px) {
@@ -2115,6 +3601,18 @@ onBeforeUnmount(() => {
   .fila-img {
     width: 44px;
     height: 44px;
+  }
+  .fila-hist {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .item-ranking {
+    grid-template-columns: 26px 40px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .item-ranking .item-img {
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -2134,12 +3632,22 @@ onBeforeUnmount(() => {
   .chips {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .meseros-scroll {
+    margin: 0 -24px;
+    padding: 2px 24px 8px;
+  }
+  .mesero-card {
+    width: 190px;
+  }
   .panel {
     padding: 20px 16px 16px;
   }
   .fila {
     padding: 12px 14px;
     gap: 14px;
+  }
+  .fila-hist {
+    padding: 12px 14px;
   }
   .fila-img {
     width: 56px;
@@ -2157,6 +3665,11 @@ onBeforeUnmount(() => {
     border: 1px solid var(--borde);
     border-top: 2px solid var(--rosa);
     border-radius: 26px;
+  }
+  /* La ventana del mesero mantiene altura fija para que no "salte" al cambiar de mesero */
+  .hoja.hoja-mesero {
+    height: min(86dvh, 700px);
+    border-top-color: var(--verde);
   }
   .hoja-agarre {
     display: none;
