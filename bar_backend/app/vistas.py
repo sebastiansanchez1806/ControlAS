@@ -36,7 +36,7 @@ from app.modelos import (
     Administrador, Bar, DetalleFactura, DetalleFacturaInventario, 
     Dueno, Factura, FacturaInventario, Gasto, GestorPrincipal, 
     Historial, Mujer, NotificacionExamenEnviada, Producto, 
-    ProductoEliminado, Tarea
+    ProductoEliminado, Tarea, TurnoMujer, TurnoVenta
 )
 
 from app.schemas import (
@@ -151,7 +151,8 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
                 "ver_productos": administrador.permiso_ver_productos,
                 "agregar_inventario": administrador.permiso_agregar_inventario,
                 "generar_facturas": administrador.permiso_generar_facturas,
-                "agregar_personal_femenino": administrador.permiso_agregar_personal_femenino
+                "agregar_personal_femenino": administrador.permiso_agregar_personal_femenino,
+                "venta_1x1": administrador.permiso_venta_1x1
             }
 
         )
@@ -365,22 +366,17 @@ async def editar_bar(bar_id: int, datos_bar: BarUpdate, db: Session = Depends(ge
             "dueno_id": bar.dueno_id
         }
     }
-
 @router.post("/mujeres", response_model=MujerOut)
-async def crear_mujer(mujer: MujerCreate, db: Session = Depends(get_db)):  # ← async
-    if not mujer.fecha_examen:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La fecha del examen médico es obligatoria"
-        )
-    if not mujer.foto_examen or len(mujer.foto_examen) < 50:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Debes subir la foto o PDF del examen médico"
-        )
+async def crear_mujer(mujer: MujerCreate, db: Session = Depends(get_db)):
+    # Subir foto solo si se envía
+    foto_url = None
+    if mujer.foto and len(mujer.foto) > 50:
+        foto_url = subir_imagen_a_cloudinary(mujer.foto, carpeta="mujeres/fotos")
 
-    foto_url = subir_imagen_a_cloudinary(mujer.foto, carpeta="mujeres/fotos")
-    foto_examen_url = subir_imagen_a_cloudinary(mujer.foto_examen, carpeta="mujeres/examenes")
+    # Subir examen solo si se envía
+    foto_examen_url = None
+    if mujer.foto_examen and len(mujer.foto_examen) > 50:
+        foto_examen_url = subir_imagen_a_cloudinary(mujer.foto_examen, carpeta="mujeres/examenes")
 
     nueva_mujer = Mujer(
         nombre=mujer.nombre,
@@ -398,9 +394,7 @@ async def crear_mujer(mujer: MujerCreate, db: Session = Depends(get_db)):  # ←
     db.commit()
     db.refresh(nueva_mujer)
 
-    # === NOTIFICACIÓN EN TIEMPO REAL ===
-    # Como las mujeres pertenecen al dueño, no al bar, no tenemos bar_id directo.
-    # Opción simple: buscar un bar del dueño y notificar ahí (los clientes del dueño están conectados a sus bares)
+    # Notificación
     bar_del_dueno = db.query(Bar).filter(Bar.dueno_id == mujer.dueno_id).first()
     if bar_del_dueno:
         await notify_bar(
@@ -548,42 +542,46 @@ async def eliminar_administrador(admin_id: int, db: Session = Depends(get_db)): 
     return {"mensaje": "Administrador eliminado correctamente"}
 
 @router.put("/administradores/{admin_id}", response_model=AdministradorOut)
-async def actualizar_administrador(admin_id: int, datos: AdministradorUpdate, db: Session = Depends(get_db)): # ← async
+async def actualizar_administrador(admin_id: int, datos: AdministradorUpdate, db: Session = Depends(get_db)):
     admin = db.query(Administrador).filter(Administrador.id == admin_id).first()
     if not admin:
         raise HTTPException(status_code=404, detail="Administrador no encontrado")
-  
-    bar_id = admin.bar_id # Guardamos para notificar
-  
+
+    bar_id = admin.bar_id
+
     if datos.nombre is not None and datos.nombre != admin.nombre:
         if db.query(Dueno).filter(Dueno.nombre == datos.nombre).first():
             raise HTTPException(status_code=400, detail="Ese nombre ya pertenece a un dueño")
         admin.nombre = datos.nombre
-  
+
     if datos.correo is not None and datos.correo != admin.correo:
         if db.query(Administrador).filter(Administrador.correo == datos.correo).filter(Administrador.id != admin_id).first():
             raise HTTPException(status_code=400, detail="Ese correo ya está registrado.")
         admin.correo = datos.correo
-  
+
     if datos.documento is not None and datos.documento != admin.documento:
         if db.query(Administrador).filter(Administrador.documento == datos.documento).filter(Administrador.id != admin_id).first():
             raise HTTPException(status_code=400, detail="Ese documento ya está registrado.")
         admin.documento = datos.documento
-  
+
     if datos.telefono is not None:
         admin.telefono = datos.telefono
-  
-    # ACTUALIZAR FOTO
+
     if datos.foto is not None:
         if admin.foto:
             eliminar_imagen_de_cloudinary(admin.foto)
         admin.foto = subir_imagen_a_cloudinary(datos.foto, carpeta="administradores")
-  
+
     if datos.contraseña is not None:
         hashed_password = pwd_context.hash(datos.contraseña)
         admin.contraseña = hashed_password
-  
-    # ACTUALIZAR PERMISOS (si se envían)
+
+    print(">>> PERMISOS QUE LLEGAN:",
+          "ver=", datos.permiso_ver_productos,
+          "inv=", datos.permiso_agregar_inventario,
+          "fac=", datos.permiso_generar_facturas,
+          "venta=", datos.permiso_venta_1x1)
+
     if datos.permiso_ver_productos is not None:
         admin.permiso_ver_productos = datos.permiso_ver_productos
     if datos.permiso_agregar_inventario is not None:
@@ -592,10 +590,13 @@ async def actualizar_administrador(admin_id: int, datos: AdministradorUpdate, db
         admin.permiso_generar_facturas = datos.permiso_generar_facturas
     if datos.permiso_agregar_personal_femenino is not None:
         admin.permiso_agregar_personal_femenino = datos.permiso_agregar_personal_femenino
-  
+    if datos.permiso_venta_1x1 is not None:
+        admin.permiso_venta_1x1 = bool(datos.permiso_venta_1x1)
+
     db.commit()
     db.refresh(admin)
-    # === NOTIFICACIÓN EN TIEMPO REAL ===
+    print(">>> VENTA 1x1 QUEDÓ EN LA BASE:", admin.permiso_venta_1x1)
+
     if bar_id:
         await notify_bar(
             bar_id=bar_id,
@@ -606,16 +607,16 @@ async def actualizar_administrador(admin_id: int, datos: AdministradorUpdate, db
                 "foto": admin.foto,
                 "telefono": admin.telefono,
                 "correo": admin.correo,
-                # Incluir permisos actualizados
                 "permisos": {
                     "ver_productos": admin.permiso_ver_productos,
                     "agregar_inventario": admin.permiso_agregar_inventario,
                     "generar_facturas": admin.permiso_generar_facturas,
-                    "agregar_personal_femenino": admin.permiso_agregar_personal_femenino
+                    "agregar_personal_femenino": admin.permiso_agregar_personal_femenino,
+                    "venta_1x1": admin.permiso_venta_1x1
                 }
             }
         )
-  
+
     return admin
 @router.post("/tareas_crear", response_model=TareaOut)
 async def crear_tarea(tarea: TareaCreate, db: Session = Depends(get_db)):  # ← async
@@ -1260,7 +1261,8 @@ async def crear_administrador(admin: AdministradorCreate, db: Session = Depends(
         permiso_ver_productos=admin.permiso_ver_productos,
         permiso_agregar_inventario=admin.permiso_agregar_inventario,
         permiso_generar_facturas=admin.permiso_generar_facturas,
-        permiso_agregar_personal_femenino=admin.permiso_agregar_personal_femenino
+        permiso_agregar_personal_femenino=admin.permiso_agregar_personal_femenino,
+        permiso_venta_1x1=admin.permiso_venta_1x1
     )
     db.add(nuevo_admin)
     db.commit()
@@ -1280,7 +1282,8 @@ async def crear_administrador(admin: AdministradorCreate, db: Session = Depends(
                 "ver_productos": nuevo_admin.permiso_ver_productos,
                 "agregar_inventario": nuevo_admin.permiso_agregar_inventario,
                 "generar_facturas": nuevo_admin.permiso_generar_facturas,
-                "agregar_personal_femenino": nuevo_admin.permiso_agregar_personal_femenino
+                "agregar_personal_femenino": nuevo_admin.permiso_agregar_personal_femenino,
+                "venta_1x1": nuevo_admin.permiso_venta_1x1
             }
         }
     )
@@ -2318,7 +2321,7 @@ async def obtener_facturas_inventario(
         resultado.append({
             "id": factura.id,
             "fecha": factura.fecha.isoformat(),
-            "hora": hora_local.strftime("%H:%M"),  # → "15:30" en vez de "03:30 PM"
+            "hora": hora_local.strftime("%I:%M %p").lstrip("0"),
             "hora_utc": factura.hora.isoformat(),
             "tipo_operacion": factura.tipo_operacion,
             "tiene_factura": factura.observaciones is not None,  # ← Ahora usamos observaciones (URL)
@@ -2812,8 +2815,202 @@ async def websocket_endpoint(websocket: WebSocket, bar_id: int):
 
 # ====================== ENDPOINTS VENTA 1x1 ======================
 
+def _norm_nombre(nombre):
+    return (nombre or "").strip().lower()
+
+def _partes_nombre(nombre):
+    return _norm_nombre(nombre).replace("-", " ").replace("/", " ").split()
+
+def _es_media_o_botella(nombre):
+    n = (nombre or "").strip().lower()
+    return (
+        n in ("media", "botella", "medias", "botellas")
+        or n.startswith("media ")
+        or n.startswith("botella ")
+        or "media" in n
+        or "botella" in n
+    )
+def _es_agua_nombre(nombre):
+    partes = _partes_nombre(nombre)
+    return "agua" in partes
+
+def sincronizar_agua_turno(db, turno):
+    productos = db.query(modelos.Producto).filter(
+        modelos.Producto.bar_id == turno.bar_id
+    ).all()
+    agua = next((p for p in productos if _es_agua_nombre(p.nombre)), None)
+
+    ventas = db.query(modelos.VentaDetalle).filter(
+        modelos.VentaDetalle.turno_id == turno.id
+    ).all()
+    vendidos = sorted({(v.nombre_producto or "").strip() for v in ventas})
+    unidades_bebida = sum((v.cantidad or 0) for v in ventas if _es_media_o_botella(v.nombre_producto))
+    unidades_agua = sum((v.cantidad or 0) for v in ventas if _es_agua_nombre(v.nombre_producto))
+    faltan = max(0, unidades_bebida - unidades_agua)
+
+    print(
+        "SYNC AGUA",
+        "turno", turno.id,
+        "bebidas", unidades_bebida,
+        "aguas", unidades_agua,
+        "faltan", faltan,
+        "vendidos", vendidos,
+        "agua", None if not agua else agua.nombre,
+    )
+
+    if unidades_bebida == 0:
+        return (
+            "Backend agua-v3 activo. "
+            f"En este turno no reconocí medias ni botellas. "
+            f"Lo vendido se llama: {', '.join(vendidos) or 'nada'}."
+        )
+
+    if not agua:
+        return (
+            "Backend agua-v3 activo. "
+            f"Hay {unidades_bebida} medias/botellas, pero no existe un producto llamado agua. "
+            f"Productos del bar: {', '.join(p.nombre for p in productos)}."
+        )
+
+    precio = float(agua.precio or 0)
+    avisos = ["Backend agua-v3 activo."]
+
+    if faltan > 0:
+        stock = agua.cantidad or 0
+        agua.cantidad = max(0, stock - faltan)
+        subtotal = faltan * precio
+        db.add(modelos.VentaDetalle(
+            turno_id=turno.id,
+            producto_id=agua.id,
+            nombre_producto=agua.nombre,
+            precio_unitario=agua.precio,
+            cantidad=faltan,
+            subtotal=subtotal,
+            metodo_pago="efectivo",
+            mesero_nombre="Agua automática",
+        ))
+        turno.total_efectivo = (turno.total_efectivo or 0) + subtotal
+        avisos.append(f"Agregué {faltan} de {agua.nombre} a vendidos.")
+        if stock < faltan:
+            avisos.append(f"Solo había {stock} en stock.")
+
+    precio_gasto = unidades_bebida * precio
+    gastos = db.query(modelos.GastoTurno).filter(
+        modelos.GastoTurno.turno_id == turno.id
+    ).all()
+    gasto = next((g for g in gastos if _norm_nombre(g.concepto) in ("agua", "menaje")), None)
+    anterior = float(gasto.precio or 0) if gasto else 0
+    if not gasto:
+        db.add(modelos.GastoTurno(
+            turno_id=turno.id,
+            concepto="Agua",
+            precio=precio_gasto
+        ))
+    else:
+        gasto.concepto = "Agua"
+        gasto.precio = precio_gasto
+    turno.total_gastos = (turno.total_gastos or 0) - anterior + precio_gasto
+    turno.total_ingresos = (turno.total_efectivo or 0) + (turno.total_transferencia or 0)
+    db.commit()
+    db.expire(turno)
+
+    avisos.append(
+        f"Gasto Agua = {unidades_bebida} × {int(precio)} = {int(precio_gasto)}. "
+        f"Producto: {agua.nombre}."
+    )
+    return " ".join(avisos)
+
+
+def valor_turno_por_hora(momento=None):
+    """De 8:00 a 8:59 pm vale 40000. De 9:00 a 9:59 pm vale 20000. Cualquier otra hora vale 0."""
+    momento = momento or datetime.now(COLOMBIA_TZ)
+    if momento.tzinfo is None:
+        momento = COLOMBIA_TZ.localize(momento)
+    else:
+        momento = momento.astimezone(COLOMBIA_TZ)
+    minutos = momento.hour * 60 + momento.minute
+    if 20 * 60 <= minutos < 21 * 60:
+        return 40000.0
+    if 21 * 60 <= minutos < 22 * 60:
+        return 20000.0
+    return 0.0
+
+def _es_concepto_turnos(concepto):
+    return (concepto or "").strip().lower() in (
+        "turnos",
+        "turnos mujeres",
+        "turno mujeres",
+        "turnos de mujeres",
+    )
+
+
+def _serializar_turnos_mujeres(turnos):
+    salida = []
+    for t in turnos:
+        mujer = t.mujer
+        salida.append({
+            "id": t.id,
+            "hora_entrada": t.hora_entrada.isoformat() if t.hora_entrada else None,
+            "valor_turno": float(t.valor_turno or 0),
+            "estado": t.estado,
+            "mujer": {
+                "id": mujer.id if mujer else None,
+                "nombre": mujer.nombre if mujer else "Sin nombre",
+                "foto": mujer.foto if mujer else None,
+            },
+        })
+    return salida
+
+
+def turnos_mujeres_de(db, turno_id, solo_activos=True):
+    consulta = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).filter(modelos.TurnoMujer.turno_venta_id == turno_id)
+    if solo_activos:
+        consulta = consulta.filter(modelos.TurnoMujer.estado == "activo")
+    return consulta.order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
+
+
+def sincronizar_gasto_turnos_mujeres(db, turno):
+    """Deja un solo gasto 'Turnos' con activas y pagadas. Si la suma es 0, lo quita."""
+    todos = db.query(modelos.TurnoMujer).filter(
+        modelos.TurnoMujer.turno_venta_id == turno.id,
+        modelos.TurnoMujer.estado.in_(["activo", "pagado"])
+    ).all()
+    total = float(sum((t.valor_turno or 0) for t in todos))
+    gastos = db.query(modelos.GastoTurno).filter(
+        modelos.GastoTurno.turno_id == turno.id
+    ).all()
+    gasto = next((g for g in gastos if _es_concepto_turnos(g.concepto)), None)
+    anterior = float(gasto.precio or 0) if gasto else 0.0
+
+    if total <= 0:
+        if gasto:
+            db.delete(gasto)
+            turno.total_gastos = max(0, (turno.total_gastos or 0) - anterior)
+        db.commit()
+        return None
+
+    if not gasto:
+        gasto = modelos.GastoTurno(turno_id=turno.id, concepto="Turnos", precio=total)
+        db.add(gasto)
+    else:
+        gasto.concepto = "Turnos"
+        gasto.precio = total
+    turno.total_gastos = (turno.total_gastos or 0) - anterior + total
+    db.commit()
+    db.refresh(gasto)
+    return gasto
 @router.post("/venta_1x1/iniciar_turno")
 def iniciar_turno(payload: dict, db: Session = Depends(get_db)):
+    existente = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == payload["bar_id"],
+        modelos.TurnoVenta.administrador_id == payload["administrador_id"],
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoVenta.id.desc()).first()
+    if existente:
+        return {"turno_id": existente.id}
+
     turno = modelos.TurnoVenta(
         bar_id=payload["bar_id"],
         administrador_id=payload["administrador_id"],
@@ -2824,7 +3021,6 @@ def iniciar_turno(payload: dict, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(turno)
     return {"turno_id": turno.id}
-
 @router.post("/venta_1x1/registrar_venta")
 def registrar_venta(payload: dict, db: Session = Depends(get_db)):
     turno = db.query(modelos.TurnoVenta).filter(
@@ -2836,49 +3032,158 @@ def registrar_venta(payload: dict, db: Session = Depends(get_db)):
     producto = db.query(modelos.Producto).filter(
         modelos.Producto.id == payload["producto_id"]
     ).first()
-    if not producto or producto.cantidad < payload["cantidad"]:
+    cantidad = int(payload["cantidad"])
+    if not producto or (producto.cantidad or 0) < cantidad:
         raise HTTPException(status_code=400, detail="Stock insuficiente")
+
+    nombre = (producto.nombre or "").strip().lower()
+    lleva_agua = nombre in ("media", "botella") or nombre.startswith("media ") or nombre.startswith("botella ")
+    print("VENTA 1x1 producto:", repr(producto.nombre), "lleva_agua:", lleva_agua)
+
+    agua = None
+    if lleva_agua:
+        productos_bar = db.query(modelos.Producto).filter(
+            modelos.Producto.bar_id == producto.bar_id
+        ).all()
+        agua = next((
+            p for p in productos_bar
+            if (p.nombre or "").strip().lower() in ("agua",) or (p.nombre or "").strip().lower().startswith("agua ")
+        ), None)
+        if not agua:
+            raise HTTPException(status_code=400, detail="No existe el producto 'agua' en este bar.")
+        if (agua.cantidad or 0) < cantidad:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No hay suficiente agua. Hay {agua.cantidad or 0} y se necesitan {cantidad}."
+            )
 
     venta = modelos.VentaDetalle(
         turno_id=payload["turno_id"],
         producto_id=payload["producto_id"],
         nombre_producto=payload["nombre_producto"],
         precio_unitario=payload["precio_unitario"],
-        cantidad=payload["cantidad"],
+        cantidad=cantidad,
         subtotal=payload["subtotal"],
         metodo_pago=payload["metodo_pago"],
         mesero_id=payload.get("mesero_id"),
         mesero_nombre=payload.get("mesero_nombre")
     )
     db.add(venta)
-
-    producto.cantidad -= payload["cantidad"]
+    producto.cantidad -= cantidad
 
     if payload["metodo_pago"] == "efectivo":
         turno.total_efectivo = (turno.total_efectivo or 0) + payload["subtotal"]
     else:
         turno.total_transferencia = (turno.total_transferencia or 0) + payload["subtotal"]
-    turno.total_ingresos = (turno.total_efectivo or 0) + (turno.total_transferencia or 0)
 
+    respuesta_agua = None
+
+    if lleva_agua and agua:
+        subtotal_agua = cantidad * float(agua.precio or 0)
+        venta_agua = modelos.VentaDetalle(
+            turno_id=payload["turno_id"],
+            producto_id=agua.id,
+            nombre_producto=agua.nombre,
+            precio_unitario=agua.precio,
+            cantidad=cantidad,
+            subtotal=subtotal_agua,
+            metodo_pago=payload["metodo_pago"],
+            mesero_id=payload.get("mesero_id"),
+            mesero_nombre=payload.get("mesero_nombre")
+        )
+        db.add(venta_agua)
+        agua.cantidad -= cantidad
+
+        if payload["metodo_pago"] == "efectivo":
+            turno.total_efectivo = (turno.total_efectivo or 0) + subtotal_agua
+        else:
+            turno.total_transferencia = (turno.total_transferencia or 0) + subtotal_agua
+
+        db.flush()
+
+        vendidas = db.query(modelos.VentaDetalle).filter(
+            modelos.VentaDetalle.turno_id == turno.id
+        ).all()
+        unidades = sum(
+            v.cantidad for v in vendidas
+            if (v.nombre_producto or "").strip().lower() in ("media", "botella")
+            or (v.nombre_producto or "").strip().lower().startswith(("media ", "botella "))
+        )
+        precio_agua = unidades * float(agua.precio or 0)
+
+        gastos_turno = db.query(modelos.GastoTurno).filter(
+            modelos.GastoTurno.turno_id == turno.id
+        ).all()
+        gasto_agua = next((
+            g for g in gastos_turno
+            if (g.concepto or "").strip().lower() == "agua"
+        ), None)
+        anterior = gasto_agua.precio if gasto_agua else 0
+        if not gasto_agua:
+            gasto_agua = modelos.GastoTurno(
+                turno_id=turno.id,
+                concepto="Agua",
+                precio=precio_agua
+            )
+            db.add(gasto_agua)
+        else:
+            gasto_agua.concepto = "Agua"
+            gasto_agua.precio = precio_agua
+
+        turno.total_gastos = (turno.total_gastos or 0) - anterior + precio_agua
+        db.flush()
+
+        respuesta_agua = {
+            "venta_id": venta_agua.id,
+            "producto_id": agua.id,
+            "nombre": agua.nombre,
+            "imagen": agua.imagen,
+            "precio_unitario": agua.precio,
+            "cantidad": cantidad,
+            "subtotal": subtotal_agua,
+            "stock_restante": agua.cantidad,
+            "mesero_nombre": payload.get("mesero_nombre"),
+            "gasto": {
+                "id": gasto_agua.id,
+                "concepto": "Agua",
+                "precio": precio_agua
+            }
+        }
+
+    turno.total_ingresos = (turno.total_efectivo or 0) + (turno.total_transferencia or 0)
     db.commit()
-    return {"ok": True, "stock_restante": producto.cantidad}
+
+    return {
+        "ok": True,
+        "stock_restante": producto.cantidad,
+        "agua": respuesta_agua
+    }
 @router.post("/venta_1x1/cerrar_turno")
 def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
-    """
-    payload:
-    {
-      "turno_id": int,
-      "total_ingresos": float,
-      "total_efectivo": float,
-      "total_transferencia": float,
-      "total_gastos": float,
-      "total_neto": float,
-      "gastos": [ {"concepto": str, "precio": float} ]
-    }
-    """
     turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == payload["turno_id"]).first()
     if not turno:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
+    if turno.estado != "abierto":
+        raise HTTPException(status_code=400, detail="Ese turno ya está cerrado")
+
+    ids = _ids_turnos_abiertos(db, turno.id)
+    mujeres_activas = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).filter(
+        modelos.TurnoMujer.turno_venta_id.in_(ids),
+        modelos.TurnoMujer.estado == "activo",
+    ).all()
+    if mujeres_activas:
+        nombres = []
+        for mujer_turno in mujeres_activas:
+            mujer = mujer_turno.mujer
+            nombres.append(mujer.nombre if mujer and mujer.nombre else "Sin nombre")
+        raise HTTPException(
+            status_code=400,
+            detail="No puedes cerrar el turno. Falta pagar a: " + ", ".join(nombres)
+        )
+
+    resumen = resumen_mujeres_de(db, turno.id, noche_completa=True)
 
     turno.fecha_fin = datetime.now(COLOMBIA_TZ)
     turno.total_ingresos = payload["total_ingresos"]
@@ -2888,21 +3193,52 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
     turno.total_neto = payload["total_neto"]
     turno.estado = "cerrado"
 
-    # Guardar gastos
+    gastos_actuales = db.query(modelos.GastoTurno).filter(
+        modelos.GastoTurno.turno_id == turno.id
+    ).all()
     for g in payload.get("gastos", []):
-        gasto = modelos.GastoTurno(
+        concepto = (g.get("concepto") or "").strip()
+        if concepto.lower() in ("agua", "menaje"):
+            existente = next((
+                x for x in gastos_actuales
+                if (x.concepto or "").strip().lower() in ("agua", "menaje")
+            ), None)
+            if existente:
+                existente.precio = g["precio"]
+                existente.concepto = "Agua"
+                continue
+            concepto = "Agua"
+        elif _es_concepto_turnos(concepto):
+            existente = next((x for x in gastos_actuales if _es_concepto_turnos(x.concepto)), None)
+            if existente:
+                existente.precio = g["precio"]
+                existente.concepto = "Turnos"
+                continue
+            concepto = "Turnos"
+        elif concepto.lower() == "shows" or _es_gasto_coronita(concepto):
+            bajo = concepto.lower()
+            existente = next((
+                x for x in gastos_actuales
+                if ((x.concepto or "").strip().lower() == "shows" and bajo == "shows")
+                or ((x.concepto or "").strip().lower().startswith("fichas de coronita") and bajo.startswith("fichas de coronita"))
+            ), None)
+            if existente:
+                existente.precio = g["precio"]
+                existente.concepto = "Shows" if bajo == "shows" else concepto
+                continue
+        db.add(modelos.GastoTurno(
             turno_id=turno.id,
-            concepto=g["concepto"],
+            concepto=concepto,
             precio=g["precio"]
-        )
-        db.add(gasto)
+        ))
 
     db.commit()
-    return {"ok": True, "mensaje": "Turno cerrado correctamente"}
-
-
-
+    return {"ok": True, "mensaje": "Turno cerrado correctamente", "resumen": resumen}
 # ====================== VENTA 1x1 - MULTI DISPOSITIVO ======================
+
+@router.get("/venta_1x1/ping")
+def ping_venta_1x1():
+    return {"ok": True, "version": "agua-v3", "mensaje": "Backend nuevo de agua está activo"}
 
 @router.get("/venta_1x1/turno_abierto/{bar_id}/{administrador_id}")
 def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depends(get_db)):
@@ -2910,13 +3246,22 @@ def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depe
         modelos.TurnoVenta.bar_id == bar_id,
         modelos.TurnoVenta.administrador_id == administrador_id,
         modelos.TurnoVenta.estado == "abierto"
-    ).first()
+    ).order_by(modelos.TurnoVenta.id.desc()).first()
 
     if not turno:
-        return {"existe": False}
+        return {"existe": False, "version": "agua-v3", "aviso": "No hay turno abierto. Backend agua-v3 activo."}
+    aviso = sincronizar_agua_turno(db, turno)
+    sincronizar_gasto_turnos_mujeres(db, turno)
+    sincronizar_gasto_shows(db, turno)
+    sincronizar_gasto_coronitas(db, turno)
+    sincronizar_gasto_trago(db, turno)
+    db.expire(turno)
+    db.refresh(turno)
 
     return {
         "existe": True,
+        "version": "agua-v3",
+        "aviso": aviso,
         "turno_id": turno.id,
         "fecha_inicio": turno.fecha_inicio.isoformat() if turno.fecha_inicio else None,
         "total_efectivo": turno.total_efectivo or 0,
@@ -2938,10 +3283,11 @@ def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depe
         "gastos": [
             {"id": g.id, "concepto": g.concepto, "precio": g.precio}
             for g in turno.gastos
-        ]
+        ],
+        "turnos_mujeres": _serializar_turnos_mujeres(
+            turnos_mujeres_de(db, turno.id, solo_activos=True)
+        )
     }
-
-
 @router.post("/venta_1x1/agregar_gasto")
 def agregar_gasto_turno(payload: dict, db: Session = Depends(get_db)):
     turno = db.query(modelos.TurnoVenta).filter(
@@ -2950,6 +3296,15 @@ def agregar_gasto_turno(payload: dict, db: Session = Depends(get_db)):
     if not turno:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
 
+    if (payload.get("concepto") or "").strip().lower() == "agua":
+        raise HTTPException(status_code=400, detail="El agua se calcula sola. No se puede agregar a mano.")
+    if _es_concepto_turnos(payload.get("concepto")):
+        raise HTTPException(
+            status_code=400,
+            detail="Los turnos de las mujeres se suman solos. No se pueden agregar a mano."
+    )
+    if _es_gasto_coronita(payload.get("concepto")):
+        raise HTTPException(status_code=400, detail="Las fichas de coronita se suman al pagarle a la mujer.")
     gasto = modelos.GastoTurno(
         turno_id=payload["turno_id"],
         concepto=payload["concepto"],
@@ -2958,19 +3313,23 @@ def agregar_gasto_turno(payload: dict, db: Session = Depends(get_db)):
     db.add(gasto)
     turno.total_gastos = (turno.total_gastos or 0) + payload["precio"]
     db.commit()
-    return {"ok": True}
-
-
+    db.refresh(gasto)
+    return {"ok": True, "id": gasto.id}
 @router.get("/venta_1x1/turno_abierto_bar/{bar_id}")
 def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
     turno = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == bar_id,
         modelos.TurnoVenta.estado == "abierto"
-    ).first()
+    ).order_by(modelos.TurnoVenta.id.desc()).first()
 
     if not turno:
         return {"existe": False}
-
+    sincronizar_gasto_turnos_mujeres(db, turno)
+    sincronizar_gasto_shows(db, turno)
+    sincronizar_gasto_coronitas(db, turno)
+    sincronizar_gasto_trago(db, turno)
+    db.expire(turno)
+    db.refresh(turno)
     ventas_con_imagen = []
     for v in turno.ventas:
         producto = db.query(modelos.Producto).filter(modelos.Producto.id == v.producto_id).first()
@@ -3001,10 +3360,11 @@ def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
         "gastos": [
             {"id": g.id, "concepto": g.concepto, "precio": g.precio}
             for g in turno.gastos
-        ]
+        ],
+        "turnos_mujeres": _serializar_turnos_mujeres(
+            turnos_mujeres_de(db, turno.id, solo_activos=True)
+        )
     }
-
-
 @router.get("/venta_1x1/turnos_cerrados/{bar_id}")
 def obtener_turnos_cerrados(bar_id: int, db: Session = Depends(get_db)):
     turnos = db.query(modelos.TurnoVenta).filter(
@@ -3042,11 +3402,14 @@ def obtener_turnos_cerrados(bar_id: int, db: Session = Depends(get_db)):
             "gastos": [
                 {"concepto": g.concepto, "precio": g.precio}
                 for g in t.gastos
-            ]
+            ],
+            "turnos_mujeres": _serializar_turnos_mujeres(
+                turnos_mujeres_de(db, t.id, solo_activos=False)
+            ),
+            "resumen_mujeres": resumen_mujeres_de(db, t.id, noche_completa=False),
         })
 
     return resultado
-
 
 
 @router.delete("/venta_1x1/quitar_gasto/{gasto_id}")
@@ -3055,6 +3418,19 @@ def quitar_gasto_turno(gasto_id: int, db: Session = Depends(get_db)):
     if not gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
+    if (gasto.concepto or "").strip().lower() == "agua":
+        raise HTTPException(status_code=400, detail="El gasto Agua no se puede eliminar")
+    if (gasto.concepto or "").strip().lower() == "shows":
+        raise HTTPException(status_code=400, detail="El gasto Shows no se puede eliminar.")
+    if _es_gasto_coronita(gasto.concepto):
+        raise HTTPException(status_code=400, detail="El gasto de fichas de coronita no se puede eliminar.")
+    if _es_gasto_trago(gasto.concepto):
+        raise HTTPException(status_code=400, detail="El gasto Fichas de trago no se puede eliminar.")
+    if _es_concepto_turnos(gasto.concepto):
+        raise HTTPException(
+            status_code=400,
+            detail="El gasto Turnos se borra solo cuando se barra a la mujer.")
+    
     turno = gasto.turno
     if turno:
         turno.total_gastos = max(0, (turno.total_gastos or 0) - gasto.precio)
@@ -3101,3 +3477,930 @@ def eliminar_mesero(mesero_id: int, db: Session = Depends(get_db)):
     mesero.activo = False  # soft delete
     db.commit()
     return {"ok": True}
+
+# ====================== TURNOS MUJERES ======================
+# ====================== TURNOS MUJERES ======================
+@router.post("/turnos_mujeres/crear")
+def crear_turno_mujer(payload: dict, db: Session = Depends(get_db)):
+    mujer_id = payload.get("mujer_id")
+    bar_id = payload.get("bar_id")
+    administrador_id = payload.get("administrador_id")
+
+    if not mujer_id or not bar_id or not administrador_id:
+        raise HTTPException(status_code=400, detail="Faltan datos obligatorios")
+
+    mujer = db.query(modelos.Mujer).filter(modelos.Mujer.id == mujer_id).first()
+    if not mujer:
+        raise HTTPException(status_code=404, detail="Mujer no encontrada")
+
+    ya = db.query(modelos.TurnoMujer).join(modelos.TurnoVenta).filter(
+        modelos.TurnoMujer.mujer_id == mujer_id,
+        modelos.TurnoMujer.bar_id == bar_id,
+        modelos.TurnoMujer.estado.in_(["activo", "pagado"]),
+        modelos.TurnoVenta.estado == "abierto",
+    ).first()
+    if ya:
+        raise HTTPException(status_code=400, detail="Esa mujer ya está en este turno")
+
+    turno_venta = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.administrador_id == administrador_id,
+        modelos.TurnoVenta.estado == "abierto"
+    ).order_by(modelos.TurnoVenta.id.desc()).first()
+
+    if not turno_venta:
+        turno_venta = modelos.TurnoVenta(
+            bar_id=bar_id,
+            administrador_id=administrador_id,
+            fecha_inicio=datetime.now(COLOMBIA_TZ),
+            estado="abierto"
+        )
+        db.add(turno_venta)
+        db.commit()
+        db.refresh(turno_venta)
+
+    valor = valor_turno_por_hora()
+    nuevo_turno = modelos.TurnoMujer(
+        mujer_id=mujer_id,
+        turno_venta_id=turno_venta.id,
+        bar_id=bar_id,
+        administrador_id=administrador_id,
+        hora_entrada=datetime.now(COLOMBIA_TZ),
+        valor_turno=valor,
+        estado="activo"
+    )
+    db.add(nuevo_turno)
+    db.flush()
+    sincronizar_gasto_turnos_mujeres(db, turno_venta)
+
+    return {
+        "ok": True,
+        "turno_mujer_id": nuevo_turno.id,
+        "turno_venta_id": turno_venta.id,
+        "valor_turno": valor,
+        "turnos": _serializar_turnos_mujeres(
+            turnos_mujeres_de(db, turno_venta.id, solo_activos=True)
+        )
+    }
+
+@router.get("/turnos_mujeres/activos/{bar_id}")
+def obtener_turnos_mujeres_activos(bar_id: int, db: Session = Depends(get_db)):
+    turnos = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).filter(
+        modelos.TurnoMujer.bar_id == bar_id,
+        modelos.TurnoMujer.estado == "activo"
+    ).order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
+    return _serializar_turnos_mujeres(turnos)
+
+
+@router.post("/turnos_mujeres/barrar/{turno_mujer_id}")
+def barrar_turno_mujer(turno_mujer_id: int, db: Session = Depends(get_db)):
+    turno_mujer = db.query(modelos.TurnoMujer).filter(
+        modelos.TurnoMujer.id == turno_mujer_id
+    ).first()
+    if not turno_mujer:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+    if turno_mujer.estado != "activo":
+        raise HTTPException(status_code=400, detail="Ese turno ya no está activo")
+
+    turno_mujer.estado = "cancelado"
+    turno_mujer.hora_salida = datetime.now(COLOMBIA_TZ)
+
+    turno_venta = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.id == turno_mujer.turno_venta_id
+    ).first()
+    if turno_venta:
+        sincronizar_gasto_turnos_mujeres(db, turno_venta)
+
+    db.commit()
+
+    return {
+        "ok": True,
+        "turnos": _serializar_turnos_mujeres(
+            turnos_mujeres_de(db, turno_mujer.turno_venta_id, solo_activos=True)
+        )
+    }
+@router.get("/turnos_mujeres/pagadas/{bar_id}")
+def obtener_turnos_mujeres_pagadas(bar_id: int, db: Session = Depends(get_db)):
+    turnos = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).join(modelos.TurnoVenta).filter(
+        modelos.TurnoMujer.bar_id == bar_id,
+        modelos.TurnoMujer.estado == "pagado",
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoMujer.hora_salida.desc()).all()
+    return _serializar_turnos_mujeres(turnos)
+VALOR_SHOW = 20000.0
+
+def _es_media_o_botella(nombre):
+    n = (nombre or "").strip().lower()
+    return "media" in n or "botella" in n
+
+def _ids_turnos_abiertos(db, turno_id):
+    turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == turno_id).first()
+    if not turno:
+        return [turno_id]
+    turnos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == turno.bar_id,
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoVenta.id.desc()).all()
+    return [t.id for t in turnos] or [turno_id]
+
+def _ventas_de(db, turno_ids):
+    return db.query(modelos.VentaDetalle).filter(
+        modelos.VentaDetalle.turno_id.in_(turno_ids)
+    ).all()
+def _cuenta_fichas_venta(db, venta):
+    producto = db.query(modelos.Producto).filter(modelos.Producto.id == venta.producto_id).first()
+    nombre_real = producto.nombre if producto else venta.nombre_producto
+    if _es_coronita(venta.nombre_producto) or _es_coronita(nombre_real):
+        return 0
+    if _es_media_o_botella(venta.nombre_producto) or _es_media_o_botella(nombre_real):
+        return venta.cantidad or 0
+    return 0
+
+def fichas_generadas_turno(db, turno_id):
+    return sum(_cuenta_fichas_venta(db, v) for v in _ventas_de(db, [turno_id]))
+
+def fichas_asignadas_turno(db, turno_id):
+    return db.query(modelos.FichaShow).filter(
+        modelos.FichaShow.turno_venta_id == turno_id,
+        modelos.FichaShow.asignada == True
+    ).count()
+
+def fichas_generadas(db, turno_id):
+    ids = _ids_turnos_abiertos(db, turno_id)
+    total = sum(_cuenta_fichas_venta(db, v) for v in _ventas_de(db, ids))
+    print("FICHAS turno", turno_id, "turnos", ids, "total", total)
+    return total
+
+def fichas_asignadas(db, turno_id):
+    ids = _ids_turnos_abiertos(db, turno_id)
+    return db.query(modelos.FichaShow).filter(
+        modelos.FichaShow.turno_venta_id.in_(ids),
+        modelos.FichaShow.asignada == True
+    ).count()
+
+def fichas_disponibles(db, turno_id):
+    return max(0, fichas_generadas(db, turno_id) - fichas_asignadas(db, turno_id))
+
+def turno_con_ficha_libre(db, turno_id):
+    for tid in _ids_turnos_abiertos(db, turno_id):
+        if fichas_generadas_turno(db, tid) > fichas_asignadas_turno(db, tid):
+            return tid
+    return turno_id
+
+def sincronizar_gasto_shows(db, turno):
+    ids = _ids_turnos_abiertos(db, turno.id)
+    total = sum(fichas_asignadas_turno(db, tid) for tid in ids) * VALOR_SHOW
+
+    for tid in ids:
+        if tid == turno.id:
+            continue
+        otro = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == tid).first()
+        for g in db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id == tid).all():
+            if (g.concepto or "").strip().lower() == "shows":
+                if otro:
+                    otro.total_gastos = max(0, (otro.total_gastos or 0) - float(g.precio or 0))
+                db.delete(g)
+
+    gastos = db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id == turno.id).all()
+    gasto = next((g for g in gastos if (g.concepto or "").strip().lower() == "shows"), None)
+    anterior = float(gasto.precio or 0) if gasto else 0.0
+
+    if total <= 0:
+        if gasto:
+            db.delete(gasto)
+            turno.total_gastos = max(0, (turno.total_gastos or 0) - anterior)
+        db.commit()
+        return None
+
+    if not gasto:
+        gasto = modelos.GastoTurno(turno_id=turno.id, concepto="Shows", precio=total)
+        db.add(gasto)
+    else:
+        gasto.concepto = "Shows"
+        gasto.precio = total
+    turno.total_gastos = (turno.total_gastos or 0) - anterior + total
+    db.commit()
+    return gasto
+@router.get("/shows/disponibles/{turno_venta_id}")
+def obtener_shows_disponibles(turno_venta_id: int, db: Session = Depends(get_db)):
+    ids = _ids_turnos_abiertos(db, turno_venta_id)
+    ventas = _ventas_de(db, ids)
+
+    filas = db.query(modelos.FichaShow).filter(
+        modelos.FichaShow.turno_venta_id.in_(ids),
+        modelos.FichaShow.asignada == True
+    ).all()
+    conteo = {}
+    for f in filas:
+        conteo[f.mujer_id] = conteo.get(f.mujer_id, 0) + 1
+    por_mujer = [
+        {"mujer_id": mid, "cantidad": cant, "total": cant * VALOR_SHOW}
+        for mid, cant in conteo.items()
+    ]
+
+    return {
+        "generadas": fichas_generadas(db, turno_venta_id),
+        "asignadas": fichas_asignadas(db, turno_venta_id),
+        "disponibles": fichas_disponibles(db, turno_venta_id),
+        "valor_unitario": VALOR_SHOW,
+        "nombres": [v.nombre_producto for v in ventas],
+        "por_mujer": por_mujer,
+    }
+@router.post("/shows/asignar")
+def asignar_ficha_show(payload: dict, db: Session = Depends(get_db)):
+    turno_id = payload.get("turno_venta_id")
+    mujer_id = payload.get("mujer_id")
+    if not turno_id or not mujer_id:
+        raise HTTPException(status_code=400, detail="Faltan datos")
+
+    if fichas_disponibles(db, turno_id) <= 0:
+        raise HTTPException(status_code=400, detail="No hay fichas de show disponibles")
+
+    turno_real = turno_con_ficha_libre(db, turno_id)
+    ficha = modelos.FichaShow(
+        turno_venta_id=turno_real,
+        bar_id=payload.get("bar_id"),
+        mujer_id=mujer_id,
+        valor=VALOR_SHOW,
+        asignada=True,
+        hora_asignacion=datetime.now(COLOMBIA_TZ)
+    )
+    db.add(ficha)
+    db.flush()
+
+    ids = _ids_turnos_abiertos(db, turno_id)
+    turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == ids[0]).first()
+    if turno:
+        sincronizar_gasto_shows(db, turno)
+        sincronizar_gasto_coronitas(db, turno)
+
+    total_mujer = db.query(modelos.FichaShow).filter(
+        modelos.FichaShow.turno_venta_id.in_(ids),
+        modelos.FichaShow.mujer_id == mujer_id,
+        modelos.FichaShow.asignada == True
+    ).count()
+
+    return {
+        "ok": True,
+        "fichas_mujer": total_mujer,
+        "total_mujer": total_mujer * VALOR_SHOW,
+        "disponibles": fichas_disponibles(db, turno_id)
+    }
+
+
+VALOR_CORONITA = 5000.0
+
+def _es_coronita(nombre):
+    import unicodedata
+    texto = unicodedata.normalize("NFD", (nombre or "").strip().lower())
+    n = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return "coronita" in n
+
+def _es_gasto_coronita(concepto):
+    return (concepto or "").strip().lower().startswith("fichas de coronita")
+
+def _cuenta_coronitas_venta(db, venta):
+    producto = db.query(modelos.Producto).filter(modelos.Producto.id == venta.producto_id).first()
+    nombre_real = producto.nombre if producto else venta.nombre_producto
+    if _es_coronita(venta.nombre_producto) or _es_coronita(nombre_real):
+        return venta.cantidad or 0
+    return 0
+
+def coronitas_generadas_turno(db, turno_id):
+    return sum(_cuenta_coronitas_venta(db, v) for v in _ventas_de(db, [turno_id]))
+
+def coronitas_asignadas_turno(db, turno_id):
+    return db.query(modelos.FichaCoronita).filter(
+        modelos.FichaCoronita.turno_venta_id == turno_id
+    ).count()
+
+def coronitas_generadas(db, turno_id):
+    ids = _ids_turnos_abiertos(db, turno_id)
+    return sum(_cuenta_coronitas_venta(db, v) for v in _ventas_de(db, ids))
+
+def coronitas_asignadas(db, turno_id):
+    ids = _ids_turnos_abiertos(db, turno_id)
+    return db.query(modelos.FichaCoronita).filter(
+        modelos.FichaCoronita.turno_venta_id.in_(ids)
+    ).count()
+
+def coronitas_disponibles(db, turno_id):
+    return max(0, coronitas_generadas(db, turno_id) - coronitas_asignadas(db, turno_id))
+
+def turno_con_coronita_libre(db, turno_id):
+    for tid in _ids_turnos_abiertos(db, turno_id):
+        if coronitas_generadas_turno(db, tid) > coronitas_asignadas_turno(db, tid):
+            return tid
+    return turno_id
+
+def sincronizar_gasto_coronitas(db, turno):
+    ids = _ids_turnos_abiertos(db, turno.id)
+    cantidad = sum(coronitas_asignadas_turno(db, tid) for tid in ids)
+    total = cantidad * VALOR_CORONITA
+
+    for tid in ids:
+        if tid == turno.id:
+            continue
+        otro = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == tid).first()
+        for g in db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id == tid).all():
+            if _es_gasto_coronita(g.concepto):
+                if otro:
+                    otro.total_gastos = max(0, (otro.total_gastos or 0) - float(g.precio or 0))
+                db.delete(g)
+
+    gastos = db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id == turno.id).all()
+    gasto = next((g for g in gastos if _es_gasto_coronita(g.concepto)), None)
+    anterior = float(gasto.precio or 0) if gasto else 0.0
+
+    if total <= 0:
+        if gasto:
+            db.delete(gasto)
+            turno.total_gastos = max(0, (turno.total_gastos or 0) - anterior)
+        db.commit()
+        return None
+
+    nombre = f"Fichas de coronita x{cantidad}"
+    if not gasto:
+        gasto = modelos.GastoTurno(turno_id=turno.id, concepto=nombre, precio=total)
+        db.add(gasto)
+    else:
+        gasto.concepto = nombre
+        gasto.precio = total
+    turno.total_gastos = (turno.total_gastos or 0) - anterior + total
+    db.commit()
+    return gasto
+
+@router.get("/coronitas/disponibles/{turno_venta_id}")
+def obtener_coronitas_disponibles(turno_venta_id: int, db: Session = Depends(get_db)):
+    ids = _ids_turnos_abiertos(db, turno_venta_id)
+    ventas = _ventas_de(db, ids)
+    de_corona = [v for v in ventas if _cuenta_coronitas_venta(db, v) > 0]
+    generadas = sum(_cuenta_coronitas_venta(db, v) for v in ventas)
+    print(
+        "CORONITAS turno", turno_venta_id,
+        "turnos", ids,
+        "vendidas", generadas,
+        "nombres", [v.nombre_producto for v in ventas],
+    )
+    filas = db.query(modelos.FichaCoronita).filter(
+        modelos.FichaCoronita.turno_venta_id.in_(ids)
+    ).all()
+    conteo = {}
+    for f in filas:
+        conteo[f.mujer_id] = conteo.get(f.mujer_id, 0) + 1
+    por_mujer = [
+        {"mujer_id": mid, "cantidad": cant, "total": cant * VALOR_CORONITA}
+        for mid, cant in conteo.items()
+    ]
+    asignadas = sum(conteo.values())
+    return {
+        "generadas": generadas,
+        "asignadas": asignadas,
+        "disponibles": max(0, generadas - asignadas),
+        "valor_unitario": VALOR_CORONITA,
+        "nombres": [v.nombre_producto for v in de_corona],
+        "ventas_vistas": [v.nombre_producto for v in ventas],
+        "por_mujer": por_mujer,
+    }
+@router.post("/coronitas/pagar")
+def pagar_coronitas(payload: dict, db: Session = Depends(get_db)):
+    turno_id = payload.get("turno_venta_id")
+    mujer_id = payload.get("mujer_id")
+    cantidad = int(payload.get("cantidad") or 0)
+    valor_trago = float(payload.get("valor_trago") or 0)
+    if not turno_id or not mujer_id:
+        raise HTTPException(status_code=400, detail="Faltan datos")
+    if cantidad < 0:
+        raise HTTPException(status_code=400, detail="La cantidad no puede ser negativa")
+    if cantidad > coronitas_disponibles(db, turno_id):
+        raise HTTPException(status_code=400, detail="No hay tantas fichas de coronita disponibles")
+    if valor_trago < 0:
+        raise HTTPException(status_code=400, detail="El valor de fichas de trago no puede ser negativo")
+    if valor_trago > trago_disponible(db, turno_id) + 0.01:
+        raise HTTPException(status_code=400, detail="El valor de fichas de trago es mayor a lo vendido")
+
+    for _ in range(cantidad):
+        turno_real = turno_con_coronita_libre(db, turno_id)
+        db.add(modelos.FichaCoronita(
+            turno_venta_id=turno_real,
+            bar_id=payload.get("bar_id"),
+            mujer_id=mujer_id,
+            valor=VALOR_CORONITA,
+            hora=datetime.now(COLOMBIA_TZ)
+        ))
+        db.flush()
+
+    if valor_trago > 0:
+        db.add(modelos.FichaTrago(
+            turno_venta_id=turno_con_trago_libre(db, turno_id),
+            bar_id=payload.get("bar_id"),
+            mujer_id=mujer_id,
+            valor=valor_trago,
+            hora=datetime.now(COLOMBIA_TZ)
+        ))
+        db.flush()
+
+    ids = _ids_turnos_abiertos(db, turno_id)
+    turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == ids[0]).first()
+    if turno:
+        sincronizar_gasto_coronitas(db, turno)
+        sincronizar_gasto_trago(db, turno)
+
+    total_mujer = db.query(modelos.FichaCoronita).filter(
+        modelos.FichaCoronita.turno_venta_id.in_(ids),
+        modelos.FichaCoronita.mujer_id == mujer_id
+    ).count()
+    shows_mujer = db.query(modelos.FichaShow).filter(
+        modelos.FichaShow.turno_venta_id.in_(ids),
+        modelos.FichaShow.mujer_id == mujer_id,
+        modelos.FichaShow.asignada == True
+    ).count()
+    filas_trago = db.query(modelos.FichaTrago).filter(
+        modelos.FichaTrago.turno_venta_id.in_(ids),
+        modelos.FichaTrago.mujer_id == mujer_id
+    ).all()
+    turno_mujer = db.query(modelos.TurnoMujer).filter(
+        modelos.TurnoMujer.mujer_id == mujer_id,
+        modelos.TurnoMujer.turno_venta_id.in_(ids),
+        modelos.TurnoMujer.estado == "activo"
+    ).first()
+    valor_turno = float(turno_mujer.valor_turno or 0) if turno_mujer else 0
+    total_shows = shows_mujer * VALOR_SHOW
+    total_corona = total_mujer * VALOR_CORONITA
+    total_trago = sum(float(f.valor or 0) for f in filas_trago)
+
+    turno_mujer_id = payload.get("turno_mujer_id")
+    if turno_mujer_id:
+        tm = db.query(modelos.TurnoMujer).filter(
+            modelos.TurnoMujer.id == int(turno_mujer_id)
+        ).first()
+        if tm and tm.estado == "activo":
+            tm.estado = "pagado"
+            tm.hora_salida = datetime.now(COLOMBIA_TZ)
+            tv = db.query(modelos.TurnoVenta).filter(
+                modelos.TurnoVenta.id == tm.turno_venta_id
+            ).first()
+            if tv:
+                sincronizar_gasto_turnos_mujeres(db, tv)
+            else:
+                db.commit()
+
+    return {
+        "ok": True,
+        "fichas_mujer": total_mujer,
+        "total_mujer": total_corona,
+        "disponibles": coronitas_disponibles(db, turno_id),
+        "trago_disponible": trago_disponible(db, turno_id),
+        "valor_turno": valor_turno,
+        "total_shows": total_shows,
+        "total_trago": total_trago,
+        "total_entregar": valor_turno + total_shows + total_corona + total_trago
+    }
+VALOR_MEDIA = 15000.0
+VALOR_BOTELLA = 30000.0
+
+def _tipo_trago(nombre):
+    n = (nombre or "").strip().lower()
+    if "coronita" in n:
+        return None
+    partes = n.replace("-", " ").replace("/", " ").split()
+    if "media" in partes or "medias" in partes:
+        return "media"
+    if "botella" in partes or "botellas" in partes:
+        return "botella"
+    return None
+
+def _datos_trago_venta(db, venta):
+    producto = db.query(modelos.Producto).filter(modelos.Producto.id == venta.producto_id).first()
+    nombre_real = producto.nombre if producto else venta.nombre_producto
+    tipo = _tipo_trago(venta.nombre_producto) or _tipo_trago(nombre_real)
+    cantidad = venta.cantidad or 0
+    if tipo == "media":
+        return tipo, cantidad, cantidad * VALOR_MEDIA
+    if tipo == "botella":
+        return tipo, cantidad, cantidad * VALOR_BOTELLA
+    return None, 0, 0.0
+
+def _es_gasto_trago(concepto):
+    return (concepto or "").strip().lower().startswith("fichas de trago")
+
+def trago_generado_turno(db, turno_id):
+    return sum(_datos_trago_venta(db, v)[2] for v in _ventas_de(db, [turno_id]))
+
+def trago_asignado_turno(db, turno_id):
+    filas = db.query(modelos.FichaTrago).filter(
+        modelos.FichaTrago.turno_venta_id == turno_id
+    ).all()
+    return sum(float(f.valor or 0) for f in filas)
+
+def trago_generado(db, turno_id):
+    ids = _ids_turnos_abiertos(db, turno_id)
+    return sum(_datos_trago_venta(db, v)[2] for v in _ventas_de(db, ids))
+
+def trago_asignado(db, turno_id):
+    ids = _ids_turnos_abiertos(db, turno_id)
+    filas = db.query(modelos.FichaTrago).filter(
+        modelos.FichaTrago.turno_venta_id.in_(ids)
+    ).all()
+    return sum(float(f.valor or 0) for f in filas)
+
+def trago_disponible(db, turno_id):
+    return max(0, trago_generado(db, turno_id) - trago_asignado(db, turno_id))
+
+def turno_con_trago_libre(db, turno_id):
+    for tid in _ids_turnos_abiertos(db, turno_id):
+        if trago_generado_turno(db, tid) > trago_asignado_turno(db, tid):
+            return tid
+    return turno_id
+
+def sincronizar_gasto_trago(db, turno):
+    ids = _ids_turnos_abiertos(db, turno.id)
+    total = sum(trago_asignado_turno(db, tid) for tid in ids)
+
+    for tid in ids:
+        if tid == turno.id:
+            continue
+        otro = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == tid).first()
+        for g in db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id == tid).all():
+            if _es_gasto_trago(g.concepto):
+                if otro:
+                    otro.total_gastos = max(0, (otro.total_gastos or 0) - float(g.precio or 0))
+                db.delete(g)
+
+    gastos = db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id == turno.id).all()
+    gasto = next((g for g in gastos if _es_gasto_trago(g.concepto)), None)
+    anterior = float(gasto.precio or 0) if gasto else 0.0
+
+    if total <= 0:
+        if gasto:
+            db.delete(gasto)
+            turno.total_gastos = max(0, (turno.total_gastos or 0) - anterior)
+        db.commit()
+        return None
+
+    if not gasto:
+        gasto = modelos.GastoTurno(turno_id=turno.id, concepto="Fichas de trago", precio=total)
+        db.add(gasto)
+    else:
+        gasto.concepto = "Fichas de trago"
+        gasto.precio = total
+    turno.total_gastos = (turno.total_gastos or 0) - anterior + total
+    db.commit()
+    return gasto
+
+@router.get("/trago/disponibles/{turno_venta_id}")
+def obtener_trago_disponible(turno_venta_id: int, db: Session = Depends(get_db)):
+    ids = _ids_turnos_abiertos(db, turno_venta_id)
+    medias = 0
+    botellas = 0
+    for venta in _ventas_de(db, ids):
+        tipo, cantidad, _valor = _datos_trago_venta(db, venta)
+        if tipo == "media":
+            medias += cantidad
+        elif tipo == "botella":
+            botellas += cantidad
+
+    filas = db.query(modelos.FichaTrago).filter(
+        modelos.FichaTrago.turno_venta_id.in_(ids)
+    ).all()
+    conteo = {}
+    for f in filas:
+        conteo[f.mujer_id] = conteo.get(f.mujer_id, 0) + float(f.valor or 0)
+
+    return {
+        "generadas": trago_generado(db, turno_venta_id),
+        "asignadas": trago_asignado(db, turno_venta_id),
+        "disponibles": trago_disponible(db, turno_venta_id),
+        "medias": medias,
+        "botellas": botellas,
+        "por_mujer": [{"mujer_id": mid, "total": total} for mid, total in conteo.items()],
+    }
+
+
+VALOR_PIEZA = 10000.0
+
+def _es_pieza(nombre):
+    import unicodedata
+    texto = unicodedata.normalize("NFD", (nombre or "").strip().lower())
+    n = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    partes = n.replace("-", " ").replace("/", " ").split()
+    return "pieza" in partes or "piezas" in partes
+
+def _piezas_por_minutos(minutos):
+    minutos = int(minutos or 0)
+    if minutos <= 0:
+        return 0
+    return (minutos + 19) // 20
+
+def _producto_pieza(db, bar_id):
+    productos = db.query(modelos.Producto).filter(
+        modelos.Producto.bar_id == bar_id,
+        modelos.Producto.estado == "activo",
+    ).all()
+    exacta = next((p for p in productos if (p.nombre or "").strip().lower() == "pieza"), None)
+    if exacta:
+        return exacta
+    return next((p for p in productos if _es_pieza(p.nombre)), None)
+
+def _serializar_rato(r):
+    piezas = int(r.piezas or 0)
+    texto_pieza = "1 pieza" if piezas == 1 else f"{piezas} piezas"
+    return {
+        "id": r.id,
+        "mujer_id": r.mujer_id,
+        "turno_mujer_id": r.turno_mujer_id,
+        "turno_venta_id": r.turno_venta_id,
+        "minutos": r.minutos,
+        "valor": float(r.valor or 0),
+        "piezas": piezas,
+        "valor_piezas": float(r.valor_piezas or 0),
+        "queda": float(r.queda or 0),
+        "hora": r.hora.isoformat() if r.hora else None,
+        "texto": (
+            f"Rato de {r.minutos} minutos. Cobró $ {int(r.valor or 0):,}. "
+            f"Se descuenta {texto_pieza}. Quedan $ {int(r.queda or 0):,}."
+        ).replace(",", "."),
+    }
+
+@router.get("/ratos/turno/{turno_venta_id}")
+def obtener_ratos_turno(turno_venta_id: int, db: Session = Depends(get_db)):
+    ids = _ids_turnos_abiertos(db, turno_venta_id)
+    filas = db.query(modelos.Rato).filter(
+        modelos.Rato.turno_venta_id.in_(ids)
+    ).order_by(modelos.Rato.id.asc()).all()
+    por_mujer = {}
+    ratos = []
+    for r in filas:
+        item = _serializar_rato(r)
+        ratos.append(item)
+        acum = por_mujer.setdefault(r.mujer_id, {
+            "mujer_id": r.mujer_id,
+            "cantidad": 0,
+            "piezas": 0,
+            "valor_piezas": 0.0,
+            "total": 0.0,
+            "items": [],
+        })
+        acum["cantidad"] += 1
+        acum["piezas"] += item["piezas"]
+        acum["valor_piezas"] += item["valor_piezas"]
+        acum["total"] += item["queda"]
+        acum["items"].append(item)
+    return {"ratos": ratos, "por_mujer": list(por_mujer.values())}
+
+@router.post("/ratos/crear")
+def crear_rato(payload: dict, db: Session = Depends(get_db)):
+    turno_id = payload.get("turno_venta_id")
+    mujer_id = payload.get("mujer_id")
+    bar_id = payload.get("bar_id")
+    minutos = int(payload.get("minutos") or 0)
+    valor = float(payload.get("valor") or 0)
+    if not turno_id or not mujer_id or not bar_id:
+        raise HTTPException(status_code=400, detail="Faltan datos")
+    if minutos <= 0:
+        raise HTTPException(status_code=400, detail="Escribe cuántos minutos dura el rato")
+    if valor < 0:
+        raise HTTPException(status_code=400, detail="El valor no puede ser negativo")
+
+    turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == turno_id).first()
+    if not turno or turno.estado != "abierto":
+        raise HTTPException(status_code=400, detail="No hay un turno de venta abierto")
+
+    mujer = db.query(modelos.Mujer).filter(modelos.Mujer.id == mujer_id).first()
+    if not mujer:
+        raise HTTPException(status_code=404, detail="Mujer no encontrada")
+
+    piezas = _piezas_por_minutos(minutos)
+    descuento = piezas * VALOR_PIEZA
+    pieza = _producto_pieza(db, bar_id)
+    if not pieza:
+        raise HTTPException(status_code=400, detail="No existe un producto llamado pieza en este bar")
+    if (pieza.cantidad or 0) < piezas:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No hay suficientes piezas. Hay {pieza.cantidad or 0} y este rato necesita {piezas}."
+        )
+
+    pieza.cantidad = (pieza.cantidad or 0) - piezas
+    mesero = None
+    if turno.administrador_id:
+        mesero = db.query(modelos.Mesero).filter(
+            modelos.Mesero.administrador_id == turno.administrador_id,
+            modelos.Mesero.activo == True,
+        ).order_by(modelos.Mesero.id.asc()).first()
+    venta = modelos.VentaDetalle(
+        turno_id=turno.id,
+        producto_id=pieza.id,
+        nombre_producto=pieza.nombre,
+        precio_unitario=VALOR_PIEZA,
+        cantidad=piezas,
+        subtotal=descuento,
+        metodo_pago="efectivo",
+        mesero_id=mesero.id if mesero else None,
+        mesero_nombre=mesero.nombre if mesero else None,
+    )
+    db.add(venta)
+    turno.total_efectivo = (turno.total_efectivo or 0) + descuento
+    turno.total_ingresos = (turno.total_efectivo or 0) + (turno.total_transferencia or 0)
+
+    rato = modelos.Rato(
+        turno_venta_id=turno.id,
+        turno_mujer_id=payload.get("turno_mujer_id"),
+        bar_id=bar_id,
+        mujer_id=mujer_id,
+        minutos=minutos,
+        valor=valor,
+        piezas=piezas,
+        valor_piezas=descuento,
+        queda=valor - descuento,
+    )
+    db.add(rato)
+    db.commit()
+    db.refresh(rato)
+    return {"ok": True, "rato": _serializar_rato(rato), "stock_pieza": pieza.cantidad}
+
+
+def _es_gasto_de_mujer(concepto):
+    bajo = (concepto or "").strip().lower()
+    return (
+        _es_concepto_turnos(concepto)
+        or bajo == "shows"
+        or _es_gasto_coronita(concepto)
+        or _es_gasto_trago(concepto)
+    )
+
+
+def _ids_para_resumen(db, turno, noche_completa):
+    if noche_completa is None:
+        noche_completa = turno.estado == "abierto"
+    if noche_completa and turno.estado == "abierto":
+        return _ids_turnos_abiertos(db, turno.id)
+    return [turno.id]
+
+
+def resumen_mujeres_de(db, turno_id, noche_completa=None):
+    """Cuenta la noche de las mujeres y cómo quedaría la venta si se descuentan todas las fichas."""
+    turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == turno_id).first()
+    if not turno:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+
+    ids = _ids_para_resumen(db, turno, noche_completa)
+    ventas = _ventas_de(db, ids)
+    venta_total = float(sum(float(v.subtotal or 0) for v in ventas))
+
+    gastos = db.query(modelos.GastoTurno).filter(modelos.GastoTurno.turno_id.in_(ids)).all()
+    gastos_otros = float(sum(
+        float(g.precio or 0) for g in gastos if not _es_gasto_de_mujer(g.concepto)
+    ))
+
+    shows_generadas = int(sum(_cuenta_fichas_venta(db, v) for v in ventas))
+    shows_rows = db.query(modelos.FichaShow).filter(
+        modelos.FichaShow.turno_venta_id.in_(ids),
+        modelos.FichaShow.asignada == True,
+    ).all()
+    shows_asignadas = len(shows_rows)
+    shows_sobraron = max(0, shows_generadas - shows_asignadas)
+    shows_descontar = max(shows_generadas, shows_asignadas)
+
+    coronas_generadas = int(sum(_cuenta_coronitas_venta(db, v) for v in ventas))
+    coronas_rows = db.query(modelos.FichaCoronita).filter(
+        modelos.FichaCoronita.turno_venta_id.in_(ids)
+    ).all()
+    coronas_asignadas = len(coronas_rows)
+    coronas_sobraron = max(0, coronas_generadas - coronas_asignadas)
+    coronas_descontar = max(coronas_generadas, coronas_asignadas)
+
+    trago_generado_val = float(sum(_datos_trago_venta(db, v)[2] for v in ventas))
+    trago_rows = db.query(modelos.FichaTrago).filter(
+        modelos.FichaTrago.turno_venta_id.in_(ids)
+    ).all()
+    trago_asignado_val = float(sum(float(f.valor or 0) for f in trago_rows))
+    trago_sobro = max(0.0, trago_generado_val - trago_asignado_val)
+    trago_descontar = max(trago_generado_val, trago_asignado_val)
+
+    ratos_rows = db.query(modelos.Rato).filter(
+        modelos.Rato.turno_venta_id.in_(ids)
+    ).order_by(modelos.Rato.id.asc()).all()
+
+    mujeres = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).filter(
+        modelos.TurnoMujer.turno_venta_id.in_(ids),
+        modelos.TurnoMujer.estado != "cancelado",
+    ).order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
+
+    fichas_puestas = set()
+    ratos_usados = set()
+    personas = []
+    for t in mujeres:
+        mujer = t.mujer
+        if t.mujer_id in fichas_puestas:
+            n_shows = 0
+            n_coronas = 0
+            dinero_trago = 0.0
+        else:
+            fichas_puestas.add(t.mujer_id)
+            n_shows = sum(1 for f in shows_rows if f.mujer_id == t.mujer_id)
+            n_coronas = sum(1 for f in coronas_rows if f.mujer_id == t.mujer_id)
+            dinero_trago = float(sum(float(f.valor or 0) for f in trago_rows if f.mujer_id == t.mujer_id))
+
+        propios = [r for r in ratos_rows if r.turno_mujer_id == t.id and r.id not in ratos_usados]
+        if not propios:
+            propios = [
+                r for r in ratos_rows
+                if r.turno_mujer_id is None and r.mujer_id == t.mujer_id and r.id not in ratos_usados
+            ]
+        for r in propios:
+            ratos_usados.add(r.id)
+
+        ratos = [{
+            "minutos": int(r.minutos or 0),
+            "valor": float(r.valor or 0),
+            "piezas": int(r.piezas or 0),
+            "valor_piezas": float(r.valor_piezas or 0),
+            "queda": float(r.queda or 0),
+        } for r in propios]
+        ratos_total = float(sum(item["queda"] for item in ratos))
+        valor_turno = float(t.valor_turno or 0)
+        dinero_shows = n_shows * VALOR_SHOW
+        dinero_coronas = n_coronas * VALOR_CORONITA
+        personas.append({
+            "id": t.id,
+            "nombre": mujer.nombre if mujer and mujer.nombre else "Sin nombre",
+            "estado": t.estado,
+            "pagada": t.estado == "pagado",
+            "hora_entrada": t.hora_entrada.isoformat() if t.hora_entrada else None,
+            "hora_salida": t.hora_salida.isoformat() if t.hora_salida else None,
+            "valor_turno": valor_turno,
+            "shows": n_shows,
+            "shows_dinero": dinero_shows,
+            "coronitas": n_coronas,
+            "coronitas_dinero": dinero_coronas,
+            "trago": dinero_trago,
+            "ratos": ratos,
+            "ratos_total": ratos_total,
+            "cuenta": valor_turno + dinero_shows + ratos_total,
+            "total": valor_turno + dinero_shows + ratos_total + dinero_coronas + dinero_trago,
+        })
+
+    turnos_total = float(sum(float(t.valor_turno or 0) for t in mujeres))
+    ratos_total = float(sum(float(r.queda or 0) for r in ratos_rows))
+    dinero_shows_descontar = shows_descontar * VALOR_SHOW
+    dinero_coronas_descontar = coronas_descontar * VALOR_CORONITA
+    quedaria = (
+        venta_total
+        - gastos_otros
+        - turnos_total
+        - dinero_shows_descontar
+        - dinero_coronas_descontar
+        - trago_descontar
+    )
+
+    return {
+        "turno_id": turno.id,
+        "mujeres": len(mujeres),
+        "pagadas": sum(1 for t in mujeres if t.estado == "pagado"),
+        "sin_pagar": sum(1 for t in mujeres if t.estado == "activo"),
+        "venta": venta_total,
+        "gastos_otros": gastos_otros,
+        "turnos_total": turnos_total,
+        "ratos_total": ratos_total,
+        "quedaria": quedaria,
+        "shows": {
+            "generadas": shows_generadas,
+            "asignadas": shows_asignadas,
+            "sobraron": shows_sobraron,
+            "descontar": shows_descontar,
+            "valor_unitario": VALOR_SHOW,
+            "dinero_asignado": shows_asignadas * VALOR_SHOW,
+            "dinero_sobro": shows_sobraron * VALOR_SHOW,
+            "dinero_descontar": dinero_shows_descontar,
+        },
+        "coronitas": {
+            "generadas": coronas_generadas,
+            "asignadas": coronas_asignadas,
+            "sobraron": coronas_sobraron,
+            "descontar": coronas_descontar,
+            "valor_unitario": VALOR_CORONITA,
+            "dinero_asignado": coronas_asignadas * VALOR_CORONITA,
+            "dinero_sobro": coronas_sobraron * VALOR_CORONITA,
+            "dinero_descontar": dinero_coronas_descontar,
+        },
+        "trago": {
+            "generado": trago_generado_val,
+            "asignado": trago_asignado_val,
+            "sobro": trago_sobro,
+            "descontar": trago_descontar,
+        },
+        "total_sobro": (shows_sobraron * VALOR_SHOW) + (coronas_sobraron * VALOR_CORONITA) + trago_sobro,
+        "personas": personas,
+    }
+
+
+@router.get("/venta_1x1/resumen_mujeres/{turno_id}")
+def obtener_resumen_mujeres(turno_id: int, db: Session = Depends(get_db)):
+    return resumen_mujeres_de(db, turno_id)

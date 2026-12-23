@@ -1,6 +1,5 @@
 <template>
   <div class="ventas">
-    <!-- ═════════ Header ═════════ -->
     <header class="header">
       <div class="barra-top">
         <button class="btn-volver" @click="volver" aria-label="Volver">
@@ -82,7 +81,6 @@
       </div>
     </header>
 
-    <!-- ═════════ Buscador ═════════ -->
     <div class="filtros">
       <div class="buscador">
         <svg class="buscador-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6.5" /><path d="M14 14l4 4" /></svg>
@@ -102,7 +100,6 @@
       </p>
     </div>
 
-    <!-- ═════════ Grid de productos ═════════ -->
     <main class="grid-productos">
       <template v-if="cargandoProductos">
         <div v-for="n in 6" :key="'sk' + n" class="card-producto skeleton" aria-hidden="true">
@@ -146,8 +143,6 @@
         </div>
       </template>
     </main>
-
-    <!-- ═════════ Modal de venta ═════════ -->
     <div v-if="productoSeleccionado" class="overlay" @click.self="cerrarModal">
       <div class="modal" role="dialog" aria-modal="true" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -162,7 +157,6 @@
         </div>
 
         <form class="modal-body" @submit.prevent="finalizarVenta">
-          <!-- Selector de mesero (chips) -->
           <div class="campo">
             <label>¿Quién vendió? *</label>
 
@@ -248,7 +242,6 @@
       </div>
     </div>
 
-    <!-- ═════════ Modal Meseros ═════════ -->
     <div v-if="mostrarMeseros" class="overlay" @click.self="cerrarMeseros">
       <div class="modal modal-panel modal-meseros" role="dialog" aria-modal="true" aria-labelledby="titulo-meseros" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -301,8 +294,6 @@
         </div>
       </div>
     </div>
-
-    <!-- ═════════ Modal Ver vendidos ═════════ -->
     <div v-if="mostrarVendidos" class="overlay" @click.self="mostrarVendidos = false">
       <div class="modal modal-panel modal-vendidos" role="dialog" aria-modal="true" aria-labelledby="titulo-vendidos" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -356,7 +347,6 @@
       </div>
     </div>
 
-    <!-- ═════════ Modal Gastos del turno (rápido) ═════════ -->
     <div v-if="mostrarGastosRapidos" class="overlay" @click.self="cerrarGastosRapidos">
       <div class="modal modal-panel modal-gastos-rapidos" role="dialog" aria-modal="true" aria-labelledby="titulo-gastos" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -388,9 +378,15 @@
           <div v-if="gastos.length > 0" ref="listaGastos" class="lista-scroll lista-gastos">
             <div v-for="g in gastos" :key="g.id" class="gasto-fila">
               <span class="gasto-punto" aria-hidden="true"></span>
-              <span class="gasto-nombre">{{ g.concepto }}</span>
+              <span class="gasto-nombre">{{ nombreGasto(g) }}</span>
               <span class="gasto-precio">$ {{ formatearMoneda(g.precio) }}</span>
-              <button type="button" class="gasto-quitar" @click="quitarGasto(g)" aria-label="Quitar gasto">✕</button>
+              <button
+                v-if="!esMenaje(g) && !esTurnos(g) && !esShows(g) && !esCoronita(g) && !esTrago(g)"
+                type="button"
+                class="gasto-quitar"
+                @click="quitarGasto(g)"
+                aria-label="Quitar gasto"
+              >✕</button>
             </div>
           </div>
           <p v-else class="sin-ventas">
@@ -410,8 +406,6 @@
         </div>
       </div>
     </div>
-
-    <!-- ═════════ Cierre · Paso 1: Resumen ═════════ -->
     <div v-if="mostrarResumenFinal" class="overlay" @click.self="cerrarModalResumen">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-resumen" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -467,7 +461,6 @@
       </div>
     </div>
 
-    <!-- ═════════ Cierre · Paso 2: Gastos ═════════ -->
     <div v-if="mostrarGastos" class="overlay" @click.self="volverAlResumen">
       <div class="modal modal-panel modal-gastos-rapidos" role="dialog" aria-modal="true" aria-labelledby="titulo-gastos-cierre" @click.stop>
         <div class="modal-handle" aria-hidden="true"></div>
@@ -510,9 +503,15 @@
           <div v-if="gastos.length > 0" ref="listaGastos2" class="lista-scroll lista-gastos">
             <div v-for="g in gastos" :key="g.id" class="gasto-fila">
               <span class="gasto-punto" aria-hidden="true"></span>
-              <span class="gasto-nombre">{{ g.concepto }}</span>
+              <span class="gasto-nombre">{{ nombreGasto(g) }}</span>
               <span class="gasto-precio">$ {{ formatearMoneda(g.precio) }}</span>
-              <button type="button" class="gasto-quitar" @click="quitarGasto(g)" aria-label="Quitar gasto">✕</button>
+              <button
+                v-if="!esMenaje(g) && !esTurnos(g) && !esShows(g) && !esCoronita(g) && !esTrago(g)"
+                type="button"
+                class="gasto-quitar"
+                @click="quitarGasto(g)"
+                aria-label="Quitar gasto"
+              >✕</button>
             </div>
           </div>
           <p v-else class="sin-ventas">
@@ -538,13 +537,13 @@
 
           <div class="acciones">
             <button type="button" class="btn-sec" @click="volverAlResumen">Atrás</button>
-            <button type="button" class="btn-prim" @click="finalizarVentaTotal">Cerrar turno</button>
+            <button type="button" class="btn-prim" :disabled="cerrandoTurno" @click="finalizarVentaTotal">
+              {{ cerrandoTurno ? 'Cerrando...' : 'Cerrar turno' }}
+            </button>
           </div>
         </div>
       </div>
     </div>
-
-    <!-- ═════════ Cierre · Paso 3: Factura ═════════ -->
     <div v-if="mostrarFactura" class="overlay">
       <div class="modal modal-factura" role="dialog" aria-modal="true" aria-labelledby="titulo-factura" @click.stop>
         <div class="factura">
@@ -568,6 +567,29 @@
               </div>
             </section>
 
+            <section v-if="resumenMujeres" class="fac-bloque bloque-sobras">
+              <h3 class="fac-h">Fichas que sobraron</h3>
+              <p v-if="!huboSobras" class="sin-ventas">No sobró ninguna ficha.</p>
+              <div v-else class="fac-cuenta">
+                <div v-if="resumenMujeres.shows?.sobraron" class="fac-cuenta-fila">
+                  <span>{{ resumenMujeres.shows.sobraron }} {{ resumenMujeres.shows.sobraron === 1 ? 'show' : 'shows' }}</span>
+                  <span>$ {{ formatearMoneda(resumenMujeres.shows.dinero_sobro) }}</span>
+                </div>
+                <div v-if="resumenMujeres.coronitas?.sobraron" class="fac-cuenta-fila">
+                  <span>{{ resumenMujeres.coronitas.sobraron }} {{ resumenMujeres.coronitas.sobraron === 1 ? 'coronita' : 'coronitas' }}</span>
+                  <span>$ {{ formatearMoneda(resumenMujeres.coronitas.dinero_sobro) }}</span>
+                </div>
+                <div v-if="resumenMujeres.trago?.sobro" class="fac-cuenta-fila">
+                  <span>Fichas de trago</span>
+                  <span>$ {{ formatearMoneda(resumenMujeres.trago.sobro) }}</span>
+                </div>
+                <div class="fac-cuenta-fila neto">
+                  <span>Total que sobró</span>
+                  <span>$ {{ formatearMoneda(resumenMujeres.total_sobro) }}</span>
+                </div>
+              </div>
+            </section>
+
             <section class="fac-bloque bloque-ventas">
               <h3 class="fac-h">
                 Ventas
@@ -584,13 +606,38 @@
               </div>
             </section>
 
+            <section v-if="resumenMujeres" class="fac-bloque bloque-mujeres">
+              <h3 class="fac-h">
+                Mujeres
+                <span class="fac-h-sub">{{ resumenMujeres.mujeres }} {{ resumenMujeres.mujeres === 1 ? 'mujer' : 'mujeres' }} · {{ resumenMujeres.pagadas }} pagadas</span>
+              </h3>
+              <p v-if="!resumenMujeres.personas?.length" class="sin-ventas">Nadie trabajó esta noche.</p>
+              <div v-else class="fac-mujeres">
+                <article v-for="p in resumenMujeres.personas" :key="p.id" class="fac-mujer">
+                  <div class="fac-mujer-top">
+                    <strong>{{ p.nombre }}</strong>
+                    <span class="fac-pill" :class="p.pagada ? 'fac-pill-ok' : 'fac-pill-trabaja'">{{ textoEstadoMujer(p) }}</span>
+                  </div>
+                  <div class="fac-mini"><span>Turno</span><strong>$ {{ formatearMoneda(p.valor_turno) }}</strong></div>
+                  <div v-if="p.shows" class="fac-mini"><span>{{ p.shows }} {{ p.shows === 1 ? 'show' : 'shows' }}</span><strong>$ {{ formatearMoneda(p.shows_dinero) }}</strong></div>
+                  <div v-if="p.coronitas" class="fac-mini"><span>{{ p.coronitas }} {{ p.coronitas === 1 ? 'coronita' : 'coronitas' }}</span><strong>$ {{ formatearMoneda(p.coronitas_dinero) }}</strong></div>
+                  <div v-if="p.trago" class="fac-mini"><span>Trago</span><strong>$ {{ formatearMoneda(p.trago) }}</strong></div>
+                  <div v-if="p.ratos_total" class="fac-mini"><span>Ratos</span><strong>$ {{ formatearMoneda(p.ratos_total) }}</strong></div>
+                  <div v-for="(r, i) in p.ratos" :key="p.id + '-r-' + i" class="fac-rato">
+                    {{ r.minutos }} min · cobró $ {{ formatearMoneda(r.valor) }} · {{ r.piezas }} {{ r.piezas === 1 ? 'pieza' : 'piezas' }} · queda $ {{ formatearMoneda(r.queda) }}
+                  </div>
+                  <div class="fac-mini fac-mini-total"><span>Total de la noche</span><strong>$ {{ formatearMoneda(p.total) }}</strong></div>
+                </article>
+              </div>
+            </section>
+
             <section class="fac-bloque bloque-gastos">
               <h3 class="fac-h">Gastos</h3>
               <div v-if="gastos.length === 0" class="sin-ventas">Sin gastos en este turno.</div>
               <template v-else>
                 <div class="lista-scroll fac-lista-gastos">
                   <div v-for="g in gastos" :key="g.id" class="fac-gasto">
-                    <span class="gasto-nombre">{{ g.concepto }}</span>
+                    <span class="gasto-nombre">{{ nombreGasto(g) }}</span>
                     <span class="gasto-precio">$ {{ formatearMoneda(g.precio) }}</span>
                   </div>
                 </div>
@@ -604,7 +651,6 @@
       </div>
     </div>
 
-    <!-- ═════════ Toast ═════════ -->
     <Transition name="toast" mode="out-in">
       <div v-if="toast" :key="toast.id" class="toast" role="status" aria-live="polite">
         <div class="toast-icono">
@@ -620,7 +666,6 @@
     </Transition>
   </div>
 </template>
-
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
@@ -631,7 +676,7 @@ import Swal from 'sweetalert2'
 
 const router = useRouter()
 const adminStore = useAdminStore()
-
+const cerrandoTurno = ref(false)
 const productos = ref([])
 const cargandoProductos = ref(true)
 const turnoId = ref(null)
@@ -645,6 +690,7 @@ const horaFin = ref(null)
 const toast = ref(null)
 const mostrarGastos = ref(false)
 const mostrarFactura = ref(false)
+const resumenMujeres = ref(null)
 const mostrarVendidos = ref(false)
 const mostrarGastosRapidos = ref(false)
 const gastos = ref([])
@@ -659,7 +705,6 @@ let toastTimer = null
 const ventasRealizadas = ref([])
 const totalVenta = ref(0)
 
-// Estilo común para los SweetAlert oscuros
 const swalOscuro = {
   background: '#1c1c1c',
   color: '#ffffff',
@@ -667,7 +712,22 @@ const swalOscuro = {
   cancelButtonColor: '#2e2e2e'
 }
 
-// ─── Meseros ───────────────────────────────────────────────
+const esMenaje = (gasto) => {
+  const c = String(gasto?.concepto || '').trim().toLowerCase()
+  return c === 'agua' || c === 'menaje'
+}
+const esTurnos = (gasto) => {
+  const c = String(gasto?.concepto || '').trim().toLowerCase()
+  return c === 'turnos' || c === 'turnos mujeres' || c === 'turno mujeres' || c === 'turnos de mujeres'
+}
+const esShows = (gasto) => String(gasto?.concepto || '').trim().toLowerCase() === 'shows'
+const nombreGasto = (gasto) => {
+  const c = String(gasto?.concepto || '').trim().toLowerCase()
+  if (c === 'agua' || c === 'menaje') return 'Menaje'
+  return gasto.concepto
+}
+const esCoronita = (gasto) => String(gasto?.concepto || '').trim().toLowerCase().startsWith('fichas de coronita')
+const esTrago = (gasto) => String(gasto?.concepto || '').trim().toLowerCase().startsWith('fichas de trago')
 const meseros = ref([])
 const mostrarMeseros = ref(false)
 const nuevoMesero = ref('')
@@ -762,7 +822,6 @@ const cerrarMeseros = () => {
   errorMesero.value = ''
   nuevoMesero.value = ''
 }
-// ───────────────────────────────────────────────────────────
 
 const ventaTotal = computed(() => totalVenta.value)
 const gastoPendiente = computed(() => gastoConcepto.value.trim() !== '' || String(gastoPrecio.value) !== '')
@@ -829,6 +888,25 @@ const formatearFechaHora = (d) => d
 const escaparHtml = (texto) =>
   String(texto).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
+const huboSobras = computed(() => {
+  const r = resumenMujeres.value
+  if (!r) return false
+  return (r.shows?.sobraron || 0) > 0 || (r.coronitas?.sobraron || 0) > 0 || (r.trago?.sobro || 0) > 0
+})
+
+const textoEstadoMujer = (p) => {
+  if (p?.pagada || p?.estado === 'pagado') return 'Pagada'
+  if (p?.estado === 'activo') return 'En turno'
+  return 'Cerrada'
+}
+
+const mensajeError = (e, fallback) => {
+  const d = e?.response?.data?.detail
+  if (typeof d === 'string' && d.trim()) return d
+  if (Array.isArray(d)) return d.map((x) => x?.msg || '').filter(Boolean).join(' ') || fallback
+  return fallback
+}
+
 const obtenerImagenProducto = (productoId) => {
   const prod = productos.value.find(p => p.id === productoId)
   return prod?.imagen || 'https://via.placeholder.com/150'
@@ -873,9 +951,30 @@ const cargarTurnoAbierto = async () => {
         concepto: g.concepto,
         precio: g.precio
       }))
+      if (res.data.aviso) {
+        await Swal.fire({
+          icon: 'info',
+          title: 'Cálculo de agua',
+          text: res.data.aviso,
+          ...swalOscuro
+        })
+      }
+    } else if (res.data.aviso) {
+      await Swal.fire({
+        icon: 'info',
+        title: 'Cálculo de agua',
+        text: res.data.aviso,
+        ...swalOscuro
+      })
     }
   } catch (e) {
     console.error('Error cargando turno abierto:', e)
+    Swal.fire({
+      icon: 'error',
+      title: 'No cargó el turno',
+      text: e.response?.data?.detail || 'Revisa la terminal del backend',
+      ...swalOscuro
+    })
   }
 }
 
@@ -892,6 +991,17 @@ onBeforeUnmount(() => {
 })
 
 onMounted(async () => {
+  try {
+    const ping = await axios.get(`${API_BASE_URL}/venta_1x1/ping`)
+    console.log('PING BACKEND', ping.data)
+  } catch (e) {
+    Swal.fire({
+      icon: 'error',
+      title: 'El backend no tiene el código nuevo',
+      text: 'No respondió /venta_1x1/ping. Cierra uvicorn con Ctrl+C y ábrelo otra vez dentro de la carpeta bar_backend.',
+      ...swalOscuro
+    })
+  }
   await cargarProductos()
   await cargarTurnoAbierto()
   await cargarMeseros()
@@ -981,10 +1091,37 @@ const finalizarVenta = async () => {
       mesero_nombre: mesero.nombre
     })
 
+    if (res.data.agua) {
+      const a = res.data.agua
+      const prodAgua = productos.value.find(p => p.id === a.producto_id)
+      if (prodAgua) prodAgua.stock = a.stock_restante
+
+      totalVenta.value += Number(a.subtotal || 0)
+      ventasRealizadas.value.push({
+        id: a.venta_id || Date.now(),
+        hora: new Date(),
+        producto: a.nombre || 'agua',
+        imagen: a.imagen || prodAgua?.imagen,
+        cantidad: Number(a.cantidad),
+        total: Number(a.subtotal || 0),
+        producto_id: a.producto_id,
+        mesero_nombre: a.mesero_nombre
+      })
+
+      if (a.gasto) {
+        const i = gastos.value.findIndex(g => String(g.concepto || '').trim().toLowerCase() === 'agua')
+        const fila = { id: a.gasto.id, concepto: 'Agua', precio: Number(a.gasto.precio || 0) }
+        if (i >= 0) gastos.value[i] = fila
+        else gastos.value.push(fila)
+      }
+    }
+
     mostrarToast({
-      producto: productoSeleccionado.value.nombre,
+      producto: res.data.agua
+        ? `${productoSeleccionado.value.nombre} + ${res.data.agua.nombre}`
+        : productoSeleccionado.value.nombre,
       cantidad: Number(cantidad.value),
-      total: montoVenta
+      total: montoVenta + Number(res.data.agua?.subtotal || 0)
     })
 
     cerrarModal()
@@ -1028,8 +1165,24 @@ const agregarGasto = async () => {
   const precio = Number(String(gastoPrecio.value).replace(/\D/g, ''))
   if (!concepto) { errorGasto.value = 'Escribe qué se gastó.'; return }
   if (!precio || precio < 1) { errorGasto.value = 'Escribe un precio mayor a 0.'; return }
+  if (esMenaje({ concepto })) {
+    errorGasto.value = 'El agua se calcula sola. No se puede agregar a mano.'
+    return
+  }
+  if (esTurnos({ concepto })) {
+    errorGasto.value = 'Los turnos se agregan con el botón +. No se pueden escribir a mano.'
+    return
+  }
   if (!turnoId.value) {
     errorGasto.value = 'Registra una venta primero para abrir el turno y poder anotar gastos.'
+    return
+  }
+  if (esCoronita({ concepto })) {
+    errorGasto.value = 'Las fichas de coronita se suman al pagarle a la mujer.'
+    return
+  }
+  if (esTrago({ concepto })) {
+    errorGasto.value = 'Las fichas de trago se suman al pagarle a la mujer.'
     return
   }
 
@@ -1050,11 +1203,12 @@ const agregarGasto = async () => {
       if (el) el.scrollTop = el.scrollHeight
     })
   } catch (e) {
-    Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo guardar el gasto', ...swalOscuro })
+    errorGasto.value = e.response?.data?.detail || 'No se pudo guardar el gasto'
   }
 }
 
 const quitarGasto = async (gasto) => {
+  if (esMenaje(gasto) || esTurnos(gasto) || esShows(gasto) || esCoronita(gasto) || esTrago(gasto)) return
   const { isConfirmed } = await Swal.fire({
     icon: 'warning',
     title: '¿Estás seguro?',
@@ -1075,16 +1229,36 @@ const quitarGasto = async (gasto) => {
     Swal.fire({
       icon: 'error',
       title: 'Error',
-      text: 'No se pudo eliminar el gasto',
+      text: e.response?.data?.detail || 'No se pudo eliminar el gasto',
       ...swalOscuro
     })
   }
 }
 
 const finalizarVentaTotal = async () => {
+  if (cerrandoTurno.value) return
   if (gastoPendiente.value) {
     intentoFinalizarGastos.value = true
     return
+  }
+
+  if (turnoId.value) {
+    try {
+      const prev = await axios.get(`${API_BASE_URL}/venta_1x1/resumen_mujeres/${turnoId.value}`)
+      const faltan = (prev.data?.personas || []).filter((p) => p.estado === 'activo')
+      if (faltan.length) {
+        const nombres = faltan.map((p) => escaparHtml(p.nombre)).join(', ')
+        await Swal.fire({
+          icon: 'warning',
+          title: 'Falta pagar',
+          html: `No puedes finalizar. Todavía está en turno: <strong>${nombres}</strong>.`,
+          ...swalOscuro
+        })
+        return
+      }
+    } catch (e) {
+      /* Si el resumen no responde, el cierre igual lo valida. */
+    }
   }
 
   const { isConfirmed } = await Swal.fire({
@@ -1107,8 +1281,9 @@ const finalizarVentaTotal = async () => {
     return
   }
 
+  cerrandoTurno.value = true
   try {
-    await axios.post(`${API_BASE_URL}/venta_1x1/cerrar_turno`, {
+    const res = await axios.post(`${API_BASE_URL}/venta_1x1/cerrar_turno`, {
       turno_id: turnoId.value,
       total_ingresos: ventaTotal.value,
       total_efectivo: ventaTotal.value,
@@ -1117,6 +1292,7 @@ const finalizarVentaTotal = async () => {
       total_neto: gananciaNeta.value,
       gastos: gastos.value.map(g => ({ concepto: g.concepto, precio: g.precio }))
     })
+    resumenMujeres.value = res.data?.resumen || null
     horaFin.value = new Date()
     mostrarGastos.value = false
     mostrarFactura.value = true
@@ -1124,15 +1300,18 @@ const finalizarVentaTotal = async () => {
   } catch (e) {
     Swal.fire({
       icon: 'error',
-      title: 'Error',
-      text: 'No se pudo cerrar el turno',
+      title: 'No se cerró',
+      text: mensajeError(e, 'No se pudo cerrar el turno'),
       ...swalOscuro
     })
+  } finally {
+    cerrandoTurno.value = false
   }
 }
 
 const salir = () => {
   mostrarFactura.value = false
+  resumenMujeres.value = null
   ventasRealizadas.value = []
   totalVenta.value = 0
   gastos.value = []
@@ -1150,7 +1329,6 @@ const volver = () => {
   router.push({ name: 'administrador_parte' })
 }
 </script>
-
 <style scoped>
 /* ───────── Tokens ───────── */
 .ventas {
@@ -2303,6 +2481,51 @@ const volver = () => {
 .bloque-resultado { --bloque: #ff5fa2; --bloque-borde: rgba(255, 42, 133, 0.4); --bloque-fondo: rgba(255, 42, 133, 0.06); }
 .bloque-ventas { --bloque: #5aa2ff; --bloque-borde: rgba(21, 112, 239, 0.45); --bloque-fondo: rgba(21, 112, 239, 0.07); }
 .bloque-gastos { --bloque: #ff6b6b; --bloque-borde: rgba(255, 59, 59, 0.45); --bloque-fondo: rgba(255, 59, 59, 0.07); }
+.bloque-sobras { --bloque: #ffb547; --bloque-borde: rgba(255, 181, 71, 0.5); --bloque-fondo: rgba(255, 181, 71, 0.08); }
+.bloque-mujeres { --bloque: #c084fc; --bloque-borde: rgba(192, 132, 252, 0.5); --bloque-fondo: rgba(192, 132, 252, 0.08); }
+
+.fac-mujeres { display: flex; flex-direction: column; gap: 8px; }
+
+.fac-mujer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.fac-mujer-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fac-mujer-top strong { font-size: 0.98rem; }
+
+.fac-pill {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.fac-pill-ok { background: rgba(61, 220, 151, 0.16); color: #3ddc97; }
+.fac-pill-trabaja { background: rgba(255, 181, 71, 0.16); color: #ffb547; }
+
+.fac-mini {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.fac-mini strong { color: var(--text); }
+.fac-mini-total {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--text);
+  font-weight: 800;
+}
+.fac-rato { padding-left: 8px; color: var(--muted); font-size: 0.76rem; }
 
 .fac-lista { max-height: 230px; }
 .fac-lista-gastos { max-height: 150px; }

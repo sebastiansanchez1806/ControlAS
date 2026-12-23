@@ -1,42 +1,58 @@
 <template>
-  <header class="elegant-header-wrapper">
-    <button class="back-button" @click="goBack">Volver</button>
+  <div class="movimientos-page">
+    <header class="elegant-header-wrapper">
+      <div class="header-inner">
+        <button class="back-button" aria-label="Volver" @click="goBack">
+          <span class="back-arrow">←</span>
+          <span class="back-text">Volver</span>
+        </button>
 
-    <div class="tabs-container">
-      <button 
-        :class="['tab-button', { 'active': activeTab === 'owner' }]"
-        @click="setActiveTab('owner')"
-      >
-        Mis Movimientos
-      </button>
-      
-      <button 
-        :class="['tab-button', { 'active': activeTab === 'admin' }]"
-        @click="setActiveTab('admin')"
-      >
-        Movimientos Admin
-      </button>
-    </div>
-  </header>
+        <div class="tabs-container" role="tablist" aria-label="Tipo de movimientos">
+          <button
+            role="tab"
+            :aria-selected="activeTab === 'owner'"
+            :class="['tab-button', { active: activeTab === 'owner' }]"
+            @click="setActiveTab('owner')"
+          >
+            <span class="tab-icon">🧊</span>
+            <span class="tab-label">Mis movimientos</span>
+          </button>
 
-  <div class="main-content">
-    <div class="content-container">
-      <div v-if="activeTab === 'owner'" class="movimientos-dueño">
-        <movimientos />
+          <button
+            role="tab"
+            :aria-selected="activeTab === 'admin'"
+            :class="['tab-button', { active: activeTab === 'admin' }]"
+            @click="setActiveTab('admin')"
+          >
+            <span class="tab-icon">🧾</span>
+            <span class="tab-label">Movimientos admin</span>
+          </button>
+        </div>
+
+        <!-- Espaciador para centrar las pestañas en escritorio -->
+        <div class="header-spacer" aria-hidden="true"></div>
       </div>
-      
-      <div v-if="activeTab === 'admin'" class="movimientos-admin">
-        <MovimientosdeInventario />
+    </header>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div v-if="activeTab === 'owner'" class="movimientos-dueño" role="tabpanel">
+          <movimientos />
+        </div>
+
+        <div v-if="activeTab === 'admin'" class="movimientos-admin" role="tabpanel">
+          <MovimientosdeInventario />
+        </div>
       </div>
-    </div>
+    </main>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import movimientos from './movimientos.vue'; 
-import MovimientosdeInventario from './MovimientosdeInventario.vue'; 
+import movimientos from './movimientos.vue';
+import MovimientosdeInventario from './MovimientosdeInventario.vue';
 
 const router = useRouter();
 
@@ -44,25 +60,43 @@ const router = useRouter();
 // Lógica de Pestañas y localStorage
 // ----------------------------------------------------
 
-const activeTab = ref('owner'); 
+const activeTab = ref('owner');
 const LOCAL_STORAGE_KEY = 'lastActiveMovimientoTab';
 
 const setActiveTab = (tab) => {
   activeTab.value = tab;
-  localStorage.setItem(LOCAL_STORAGE_KEY, tab);
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, tab);
+  } catch (e) {
+    console.warn('No se pudo guardar la pestaña activa:', e);
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
 onMounted(() => {
-  const storedTab = localStorage.getItem(LOCAL_STORAGE_KEY);
-  
-  if (storedTab && (storedTab === 'owner' || storedTab === 'admin')) {
+  let storedTab = null;
+  try {
+    storedTab = localStorage.getItem(LOCAL_STORAGE_KEY);
+  } catch (e) {
+    console.warn('No se pudo leer la pestaña guardada:', e);
+  }
+
+  if (storedTab === 'owner' || storedTab === 'admin') {
     activeTab.value = storedTab;
   } else {
-    activeTab.value = 'owner';
-    localStorage.setItem(LOCAL_STORAGE_KEY, 'owner'); 
+    setActiveTabSilently('owner');
   }
 });
 
+// Guarda la pestaña por defecto sin mover el scroll
+function setActiveTabSilently(tab) {
+  activeTab.value = tab;
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, tab);
+  } catch (e) {
+    /* sin almacenamiento disponible: se ignora */
+  }
+}
 
 // ----------------------------------------------------
 // Lógica de Navegación
@@ -71,169 +105,213 @@ onMounted(() => {
 const goBack = () => {
   router.back();
 };
-
 </script>
 
 <style scoped>
-/* 🎨 Definición de variables y paleta de colores oscura */
-.elegant-header-wrapper, .main-content, .content-container {
-  --color-dark-bg: #121212; /* Fondo Negro Oscuro */
-  --color-light-text: #e0e0e0; /* Texto Gris Claro */
-  --color-highlight-pink: #ff4081; /* Resaltado Rosa Fuerte */
-  --color-highlight-blue: #448aff; /* Resaltado Azul Vívido */
-  --color-gray-border: #333; /* Bordes Grises Oscuros */
-  --color-divider: #282828; /* Gris más claro para la línea divisoria */
-  
-  /* Se reducen las alturas para hacer el header más compacto */
-  --header-height-desktop: 10px; /* Reducido de 150px */
-  --header-height-mobile: 10px; /* Reducido de 190px */
+.movimientos-page {
+  --bg: #0a0a0a;
+  --surface: #151517;
+  --surface-2: #1d1d20;
+  --surface-3: #26262a;
+  --border: #2c2c31;
+  --pink: #ff006e;
+  --pink-2: #ff1493;
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.72);
+  --text-3: rgba(255, 255, 255, 0.5);
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
 }
 
-/* * ----------------------------------------
- * 🖤 CABECERA COMPLETA (ELEGANT HEADER WRAPPER)
- * ----------------------------------------
- */
+.movimientos-page *,
+.movimientos-page *::before,
+.movimientos-page *::after {
+  box-sizing: border-box;
+}
+
+/* ============ CABECERA ============ */
 .elegant-header-wrapper {
   position: sticky;
   top: 0;
-  z-index: 1000;
-  background-color: var(--color-dark-bg);
-  padding: 0.5rem 0; /* Menos padding vertical */
-  
-  /* Línea divisoria en la parte inferior */
-  border-bottom: 2px solid var(--color-divider); 
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5); 
+  z-index: 100; /* por debajo de los modales de los componentes hijos (1000) */
+  padding: 0.75rem clamp(0.75rem, 3vw, 1.5rem);
+  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  background: rgba(10, 10, 10, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
-/* --- Botón Volver (Ajuste de posición) --- */
+.header-inner {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 520px) 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.header-spacer {
+  display: block;
+}
+
+/* --- Botón volver --- */
 .back-button {
-  position: absolute; 
-  top: 0.8rem; /* Reducido */
-  left: 1.5rem;
-  background-color: transparent; 
-  color: var(--color-highlight-pink);
-  border: 2px solid var(--color-highlight-pink);
-  border-radius: 20px; 
-  padding: 0.3rem 0.8rem; /* Más compacto */
-  font-size: 1.3rem; /* Más pequeño */
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  background: transparent;
+  color: var(--text);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.9rem;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
-  transition: all 0.3s ease;
-  z-index: 1010; 
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
 }
 
-.back-button:hover {
-  background-color: var(--color-highlight-pink);
-  color: var(--color-dark-bg);
-  box-shadow: 0 0 8px var(--color-highlight-pink);
-  transform: scale(1.05);
+.back-arrow {
+  color: var(--pink);
+  font-size: 1.05rem;
+  line-height: 1;
+  transition: transform 0.2s;
 }
 
-/* --- Contenedor de Pestañas (Ajuste de margen) --- */
+@media (hover: hover) {
+  .back-button:hover {
+    border-color: var(--pink);
+    background: rgba(255, 0, 110, 0.1);
+  }
+
+  .back-button:hover .back-arrow {
+    transform: translateX(-3px);
+  }
+}
+
+.back-button:active {
+  transform: scale(0.97);
+}
+
+/* --- Pestañas (control segmentado) --- */
 .tabs-container {
-  display: flex;
-  justify-content: center;
-  gap: 1rem;
-  margin-top: 3rem; /* Reducido de 4rem */
-  padding: 0 1rem 0.5rem 1rem; /* Padding inferior añadido para separación */
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
 }
 
 .tab-button {
-  flex-grow: 1; 
-  max-width: 300px; 
-  padding: 0.6rem 1rem; /* Más compacto */
-  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  background: transparent;
+  color: var(--text-2);
+  border: none;
+  border-radius: 10px;
+  font-size: 0.92rem;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
-  border: 1px solid var(--color-gray-border);
-  border-radius: 8px;
-  background-color: var(--color-dark-bg);
-  color: var(--color-light-text);
-  transition: all 0.3s ease;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
 }
 
-/* Estilo cuando el botón está activo (Dueño: Rosa) */
-.tab-button.active:nth-child(1) { 
-  background-color: var(--color-highlight-pink);
-  color: var(--color-dark-bg);
-  border-color: var(--color-highlight-pink);
-  box-shadow: 0 0 15px rgba(255, 64, 129, 0.7);
-  transform: translateY(-2px);
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Estilo cuando el botón está activo (Admin: Azul) */
-.tab-button.active:nth-child(2) { 
-  background-color: var(--color-highlight-blue);
-  color: var(--color-dark-bg);
-  border-color: var(--color-highlight-blue);
-  box-shadow: 0 0 15px rgba(68, 138, 255, 0.7);
-  transform: translateY(-2px);
+.tab-icon {
+  flex-shrink: 0;
 }
 
-/* Efecto hover general */
-.tab-button:not(.active):hover {
-  background-color: var(--color-gray-border);
-  color: var(--color-white);
-  border-color: var(--color-highlight-pink); 
+@media (hover: hover) {
+  .tab-button:not(.active):hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 
-/* * ----------------------------------------
- * 🧱 CONTENIDO PRINCIPAL (EL AJUSTE CLAVE)
- * ----------------------------------------
- */
+.tab-button.active {
+  background: linear-gradient(135deg, var(--pink), var(--pink-2));
+  color: #fff;
+  box-shadow: 0 4px 18px rgba(255, 0, 110, 0.45);
+}
+
+.back-button:focus-visible,
+.tab-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ============ CONTENIDO ============ */
 .main-content {
-  /* ESTO SE REDUJO SIGNIFICATIVAMENTE: 
-     Ahora solo empuja el contenido la cantidad necesaria */
-  margin-top: var(--header-height-desktop); 
-  padding: 1rem;
+  width: 100%;
 }
 
+/* Sin fondo ni padding propio: cada vista hija ya trae su diseño completo */
 .content-container {
-  background-color: var(--color-white); 
-  border-radius: 12px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15);
+  width: 100%;
+  max-width: 1400px;
   margin: 0 auto;
-  max-width: 1200px;
-  padding: 1rem;
 }
 
-/* * ----------------------------------------
- * 📱 RESPONSIVE
- * ----------------------------------------
- */
+/* ============ RESPONSIVE ============ */
 @media (max-width: 768px) {
-  /* Ajuste de Margen para Mobile */
-  .main-content {
-    margin-top: var(--header-height-mobile); 
+  .header-inner {
+    grid-template-columns: auto 1fr;
+    gap: 0.6rem;
   }
 
-  .elegant-header-wrapper {
-    padding: 0.5rem 0;
-  }
-  
-  /* Botón Volver */
-  .back-button {
-    position: static; 
-    display: block;
-    width: fit-content;
-    margin: 0.5rem 1rem 0 1rem;
-    padding: 0.4rem 1rem;
-    font-size: 1rem;
+  .header-spacer {
+    display: none;
   }
 
-  /* Pestañas en Columna */
-  .tabs-container {
-    flex-direction: column; 
-    gap: 0.5rem;
-    margin-top: 0.5rem; 
-  }
-  
   .tab-button {
-    width: 100%;
-    max-width: none;
-    font-size: 0.95rem;
-    padding: 0.6rem 1rem;
+    font-size: 0.85rem;
+    padding: 0.6rem 0.5rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .elegant-header-wrapper {
+    padding-bottom: 0.6rem;
+  }
+
+  /* Volver arriba, pestañas a todo el ancho debajo */
+  .header-inner {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+
+  .back-button {
+    padding: 0.4rem 0.85rem;
+    font-size: 0.85rem;
+  }
+
+  .tab-button {
+    font-size: 0.82rem;
+    gap: 0.3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .movimientos-page *,
+  .movimientos-page *::before,
+  .movimientos-page *::after {
+    transition-duration: 0.01ms !important;
   }
 }
 </style>

@@ -32,8 +32,7 @@
 
     <section class="main-actions">
       <div class="actions-container">
-        <!-- Venta 1x1 -->
-        <div class="action-item">
+        <div v-if="admin.permiso_venta_1x1" class="action-item">
           <button class="btn btn-action btn-venta" @click="irAVenta1x1">
             <div class="btn-content">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -45,8 +44,17 @@
             </div>
           </button>
         </div>
+        <div v-else class="action-item permission-blocked">
+          <button class="btn btn-blocked" disabled>
+            <svg class="lock-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0110 0v4" />
+            </svg>
+            <span>Venta 1x1</span>
+          </button>
+          <p class="permission-message">No tienes permiso para venta 1x1. Contacta al dueño.</p>
+        </div>
 
-        <!-- Hacer Cuentas (Generar Factura) -->
         <div v-if="admin.permiso_generar_facturas" class="action-item">
           <button class="btn btn-action btn-accounts" @click="makeCounts">
             <div class="btn-content">
@@ -59,7 +67,6 @@
             </div>
           </button>
         </div>
-
         <div v-else class="action-item permission-blocked">
           <button class="btn btn-blocked" disabled>
             <svg class="lock-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -71,34 +78,19 @@
           <p class="permission-message">No tienes permiso para generar facturas. Contacta al dueño.</p>
         </div>
 
-        <!-- Agregar Personal (solo si es burdel) -->
-        <template v-if="barTipo === 'burdel'">
-          <div v-if="admin.permiso_agregar_personal_femenino" class="action-item">
-            <button class="btn btn-action btn-add-staff" @click="showAddStaff">
-              <div class="btn-content">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                  <circle cx="8.5" cy="7" r="4" />
-                  <line x1="20" y1="8" x2="20" y2="14" />
-                  <line x1="23" y1="11" x2="17" y2="11" />
-                </svg>
-                <span>Agregar Personal</span>
-              </div>
-            </button>
-          </div>
-          <div v-else class="action-item permission-blocked">
-            <button class="btn btn-blocked" disabled>
-              <svg class="lock-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0110 0v4" />
+        <div v-if="admin.permiso_agregar_personal_femenino" class="action-item">
+          <button class="btn btn-action btn-add-staff" @click="irAMujeres">
+            <div class="btn-content">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="8.5" cy="7" r="4" />
+                <path d="M20 8v6M23 11h-6" />
               </svg>
-              <span>Agregar Personal</span>
-            </button>
-            <p class="permission-message">No tienes permiso para agregar personal femenino. Contacta al dueño.</p>
-          </div>
-        </template>
+              <span>Mujeres</span>
+            </div>
+          </button>
+        </div>
 
-        <!-- Cargar productos (Agregar/Sumar inventario) -->
         <div v-if="admin.permiso_agregar_inventario" class="action-item">
           <button class="btn btn-action btn-upload-products" @click="openInventoryModal">
             <div class="btn-content">
@@ -125,9 +117,6 @@
       </div>
     </section>
 
-    <!-- =================================== -->
-    <!-- SECCIÓN DE PRODUCTOS (solo si tiene permiso) -->
-    <!-- =================================== -->
     <section v-if="admin.permiso_ver_productos" class="products-section" @scroll="handleScroll">
       <div class="section-header">
         <div class="header-center">
@@ -154,7 +143,6 @@
         </div>
       </div>
 
-      <!-- Estados de carga y vacío -->
       <div v-if="loading" class="loading-state"><p>Cargando productos...</p></div>
       <div v-else-if="products.length === 0" class="empty-state">
         <p>No hay productos aún.</p>
@@ -168,7 +156,6 @@
         <p>No hay coincidencias con esa búsqueda.</p>
       </div>
 
-      <!-- Lista de productos -->
       <div v-else class="products-grid">
         <div v-for="product in filteredProducts" :key="product.id" class="product-card" :class="{ 'out-of-stock': product.cantidad === 0 }">
           <div class="product-image">
@@ -191,7 +178,6 @@
       </div>
     </section>
 
-    <!-- Mensaje bloqueado si NO tiene permiso para ver productos -->
     <section v-else class="permission-blocked-full">
       <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#a0aec0" stroke-width="2">
         <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
@@ -201,163 +187,7 @@
       <p>No tienes permiso para ver los productos del bar. Contacta al dueño para que te otorgue este permiso.</p>
     </section>
 
-    <!-- Modal de inventario -->
     <InventoryModal v-if="showInventoryModal" @navigate-out="handleInventoryModalClose" />
-
-    <!-- ================== MODAL AGREGAR PERSONAL ================== -->
-    <div v-if="showAddStaffModal" class="modal-overlay" @click="closeAddStaffModal">
-      <div class="modal-content modal-dark" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Agregar Personal</h3>
-          <button class="btn btn-close btn-close-dark" @click="closeAddStaffModal">✕</button>
-        </div>
-        <div class="modal-body">
-          <form @submit.prevent="addStaff" class="staff-form">
-            <!-- FOTO DE PERFIL -->
-            <div class="form-row">
-              <div class="form-group full-width">
-                <label class="form-label">Foto de Perfil *</label>
-                <div class="image-upload-container">
-                  <div class="image-upload-area image-upload-area-dark" @click="triggerFileInput">
-                    <input ref="fileInput" type="file" @change="handleImageUpload" accept="image/*" class="file-input-hidden" />
-                    <div v-if="!newStaff.imagePreview" class="upload-placeholder upload-placeholder-dark">
-                      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#A0AEC0">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2" stroke="currentColor" stroke-width="2" />
-                        <circle cx="8.5" cy="8.5" r="1.5" stroke="currentColor" stroke-width="2" />
-                        <path d="M21 15L16 10L5 21" stroke="currentColor" stroke-width="2" />
-                      </svg>
-                      <span>Seleccionar Imagen</span>
-                    </div>
-                    <div v-else class="image-preview">
-                      <img :src="newStaff.imagePreview" alt="Preview" />
-                      <div class="image-overlay"><span>Cambiar</span></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- NOMBRE Y FECHA INGRESO -->
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Nombre Completo *</label>
-                <input v-model="newStaff.nombre" type="text" required class="form-input form-input-dark" />
-              </div>
-              <div class="form-group">
-                <label class="form-label">Fecha de Ingreso</label>
-                <input v-model="newStaff.fecha_agregado_local" type="text" readonly class="form-input form-input-dark readonly readonly-dark" />
-              </div>
-            </div>
-
-            <!-- TELÉFONO Y AGREGADO POR -->
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Teléfono *</label>
-                <input v-model="newStaff.telefono" type="tel" required class="form-input form-input-dark" />
-              </div>
-              <div class="form-group">
-                <label class="form-label">Agregado por</label>
-                <input :value="admin.nombre" type="text" readonly class="form-input form-input-dark readonly readonly-dark" />
-              </div>
-            </div>
-
-            <!-- DOCUMENTO -->
-            <div class="form-row">
-              <div class="form-group full-width">
-                <label class="form-label">Documento *</label>
-                <input v-model="newStaff.documento" type="text" required class="form-input form-input-dark" @input="filterDocumento" />
-              </div>
-            </div>
-
-            <!-- EXAMEN MÉDICO -->
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Fecha del Examen Médico *</label>
-                <input v-model="newStaff.fecha_examen" type="date" required class="form-input form-input-dark" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group full-width">
-                <label class="form-label">Foto del Examen Médico (PDF o imagen) *</label>
-                <div class="image-upload-container">
-                  <div class="image-upload-area image-upload-area-dark" @click="triggerFileInputExamen">
-                    <input ref="fileInputExamen" type="file" @change="handleExamenUpload" accept="image/*,application/pdf" class="file-input-hidden" />
-                    <div v-if="!newStaff.examenPreview" class="upload-placeholder upload-placeholder-dark">
-                      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#A0AEC0">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                        <polyline points="14 2 14 8 20 8"></polyline>
-                      </svg>
-                      <span>Subir examen médico</span>
-                    </div>
-                    <div v-else class="image-preview">
-                      <img v-if="isImageExamen" :src="newStaff.examenPreview" alt="Examen" />
-                      <div v-else class="pdf-preview">
-                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#EC4899" stroke-width="2">
-                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                          <polyline points="14 2 14 8 20 8"></polyline>
-                          <text x="8" y="16" font-size="8" fill="#EC4899">PDF</text>
-                        </svg>
-                        <span>PDF Cargado</span>
-                      </div>
-                      <div class="image-overlay"><span>Cambiar</span></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-actions">
-              <button type="button" @click="closeAddStaffModal" class="btn btn-secondary">Cancelar</button>
-              <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
-                <span v-if="isSubmitting">
-                  <svg class="spinner" width="16" height="16" viewBox="0 0 38 38" stroke="#fff">
-                    <g fill="none" fill-rule="evenodd">
-                      <g transform="translate(1 1)" stroke-width="2">
-                        <circle stroke-opacity=".5" cx="18" cy="18" r="18" />
-                        <path d="M36 18c0-9.94-8.06-18-18-18">
-                          <animateTransform attributeName="transform" type="rotate" from="0 18 18" to="360 18 18" dur="1s" repeatCount="indefinite" />
-                        </path>
-                      </g>
-                    </g>
-                  </svg>
-                  Agregando...
-                </span>
-                <span v-else>Agregar Personal</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal éxito -->
-    <div v-if="showSuccessModal" class="modal-overlay modal-success-overlay" @click="closeSuccessModal">
-      <div class="success-modal success-modal-dark" @click.stop>
-        <div class="success-header">
-          <div class="success-icon">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#A0E9CA" stroke-width="2">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-          </div>
-          <h3 class="success-title">Personal Agregado</h3>
-        </div>
-        <div class="success-body">
-          <div class="staff-info-card">
-            <div class="staff-avatar">
-              <img :src="addedStaff.foto" :alt="addedStaff.nombre" />
-            </div>
-            <div class="staff-details">
-              <h4>{{ addedStaff.nombre }}</h4>
-              <p class="staff-detail">Ingresó: {{ new Date(addedStaff.fecha_agregado).toLocaleDateString('es-ES') }}</p>
-              <p class="staff-detail">Teléfono: {{ addedStaff.telefono }}</p>
-            </div>
-          </div>
-          <button @click="closeSuccessModal" class="btn btn-primary btn-success">Entendido</button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -370,22 +200,13 @@ import { API_BASE_URL } from '../config/api'
 import InventoryModal from './agregar_admin.vue'
 import Swal from 'sweetalert2'
 
-// -------------------------------------------------
-// Configuración y constantes
-// -------------------------------------------------
 const LIMIT = 20
 
-// -------------------------------------------------
-// Stores y router
-// -------------------------------------------------
 const adminStore = useAdminStore()
 const router = useRouter()
 const admin = computed(() => adminStore)
 const isSubmitting = ref(false)
 
-// -------------------------------------------------
-// Estados generales
-// -------------------------------------------------
 const pendingTasks = ref(0)
 const searchQuery = ref('')
 const showOutOfStock = ref(false)
@@ -395,18 +216,12 @@ const showInventoryModal = ref(false)
 const barTipo = ref(null)
 const isGlitching = ref(false)
 
-// -------------------------------------------------
-// Productos + scroll infinito
-// -------------------------------------------------
 const products = ref([])
 const loading = ref(true)
 const loadingMore = ref(false)
 const hasMore = ref(true)
 const currentSkip = ref(0)
 
-// -------------------------------------------------
-// Staff modal (agregar personal)
-// -------------------------------------------------
 const fileInput = ref(null)
 const fileInputExamen = ref(null)
 
@@ -428,9 +243,6 @@ const isImageExamen = computed(() => {
   return newStaff.value.foto_examen && newStaff.value.foto_examen.startsWith('data:image')
 })
 
-// -------------------------------------------------
-// Computed
-// -------------------------------------------------
 const filteredProducts = computed(() => {
   let filtered = products.value
 
@@ -450,12 +262,14 @@ const filteredProducts = computed(() => {
 const formatPrice = (price) => new Intl.NumberFormat('es-CO').format(price)
 
 const irAVenta1x1 = () => {
+  if (!admin.value.permiso_venta_1x1) return
   router.push({ name: 'venta_1x1' })
 }
 
-// -------------------------------------------------
-// Funciones de carga de productos (protegida por permiso)
-// -------------------------------------------------
+const irAMujeres = () => {
+  router.push({ name: 'pagos-mujeres' })
+}
+
 const fetchProducts = async (reset = false) => {
   if (!admin.value.permiso_ver_productos) {
     console.warn('Usuario sin permiso para ver productos')
@@ -494,9 +308,6 @@ const fetchProducts = async (reset = false) => {
   }
 }
 
-// -------------------------------------------------
-// Scroll infinito (solo si tiene permiso)
-// -------------------------------------------------
 const handleScroll = (e) => {
   if (!admin.value.permiso_ver_productos) return
 
@@ -508,9 +319,6 @@ const handleScroll = (e) => {
   }
 }
 
-// -------------------------------------------------
-// Otras peticiones
-// -------------------------------------------------
 const fetchBarInfo = async () => {
   try {
     const res = await axios.get(`${API_BASE_URL}/bar_tipo/${admin.value.bar_id}`)
@@ -532,9 +340,6 @@ const fetchPendingTasks = async () => {
   }
 }
 
-// -------------------------------------------------
-// Navegación y acciones principales (protegidas)
-// -------------------------------------------------
 const goBack = () => {
   adminStore.logout()
   router.push('/login')
@@ -580,9 +385,6 @@ const toggleOutOfStock = () => {
   showOutOfStock.value = !showOutOfStock.value
 }
 
-// -------------------------------------------------
-// Modal agregar personal (protegido)
-// -------------------------------------------------
 const showAddStaff = () => {
   if (!admin.value.permiso_agregar_personal_femenino) {
     Swal.fire({
@@ -684,9 +486,6 @@ const addStaff = async () => {
 const closeAddStaffModal = () => (showAddStaffModal.value = false)
 const closeSuccessModal = () => (showSuccessModal.value = false)
 
-// -------------------------------------------------
-// Efecto glitch del logo
-// -------------------------------------------------
 let glitchTimer = null
 let glitchEndTimer = null
 
@@ -701,9 +500,6 @@ const toggleGlitch = () => {
   }, delay)
 }
 
-// -------------------------------------------------
-// Lifecycle
-// -------------------------------------------------
 onMounted(() => {
   fetchBarInfo()
   if (admin.value.permiso_ver_productos) {

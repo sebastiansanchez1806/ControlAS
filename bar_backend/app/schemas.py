@@ -104,11 +104,15 @@ class MujerBase(BaseModel):
     fecha_examen: Optional[date] = None
     foto_examen: Optional[str] = None
 
-class MujerCreate(MujerBase):
-    # Si quieres que al crear sean obligatorios, haz esto:
-    fecha_examen: date
-    foto_examen: str
-    # (Pydantic permite sobreescribir el tipo en la subclase)
+class MujerCreate(BaseModel):
+    nombre: str
+    telefono: str
+    documento: Optional[str] = None
+    foto: Optional[str] = None
+    agregado_por: Optional[int] = None
+    dueno_id: int
+    fecha_examen: Optional[date] = None
+    foto_examen: Optional[str] = None
 class MujerOut(BaseModel):
     id: int
     nombre: str
@@ -151,28 +155,7 @@ class LoginResponse(BaseModel):
     bar_id: Optional[int] = None
     dueno_id: Optional[int] = None
     bar_nombre: Optional[str] = None
-    permisos: Optional[dict] = None   # ← nuevo
-
-# --- Esquemas de Administrador ---
-class AdministradorBase(BaseModel):
-    nombre: str
-    correo: Optional[str] = None
-    documento: Optional[str] = None # ✅ NUEVO CAMPO
-    foto: Optional[str] = None
-    fecha_agregado: Optional[date] = None
-    telefono: str
-    contraseña: str
-    bar_id: Optional[int] = None
-    
-    # NUEVOS PERMISOS (default True)
-    permiso_ver_productos: Optional[bool] = True
-    permiso_agregar_inventario: Optional[bool] = True
-    permiso_generar_facturas: Optional[bool] = True
-    permiso_agregar_personal_femenino: Optional[bool] = True
-class AdministradorOut(AdministradorBase):
-    id: int
-    class Config:
-        from_attributes = True
+    permisos: Optional[dict] = None
 
 class AdministradorCreate(BaseModel):
     nombre: str
@@ -189,8 +172,41 @@ class AdministradorCreate(BaseModel):
     permiso_agregar_inventario: Optional[bool] = True
     permiso_generar_facturas: Optional[bool] = True
     permiso_agregar_personal_femenino: Optional[bool] = True
+    permiso_venta_1x1: Optional[bool] = True
+class AdministradorBase(BaseModel):
+    nombre: str
+    correo: Optional[str] = None
+    documento: Optional[str] = None
+    foto: Optional[str] = None
+    fecha_agregado: Optional[date] = None
+    telefono: str
+    contraseña: str
+    bar_id: Optional[int] = None
+    permiso_ver_productos: Optional[bool] = True
+    permiso_agregar_inventario: Optional[bool] = True
+    permiso_generar_facturas: Optional[bool] = True
+    permiso_agregar_personal_femenino: Optional[bool] = True
+    permiso_venta_1x1: Optional[bool] = True
+
+class AdministradorOut(AdministradorBase):
+    id: int
+    permiso_venta_1x1: Optional[bool] = True
+
+    class Config:
+        from_attributes = True
 
 class AdministradorUpdate(BaseModel):
+    nombre: Optional[str] = None
+    telefono: Optional[str] = None
+    contraseña: Optional[str] = None
+    foto: Optional[str] = None
+    correo: Optional[str] = None
+    documento: Optional[str] = None
+    permiso_ver_productos: Optional[bool] = None
+    permiso_agregar_inventario: Optional[bool] = None
+    permiso_generar_facturas: Optional[bool] = None
+    permiso_agregar_personal_femenino: Optional[bool] = None
+    permiso_venta_1x1: Optional[bool] = None
     nombre: Optional[str] = None
     telefono: Optional[str] = None
     contraseña: Optional[str] = None
@@ -203,7 +219,7 @@ class AdministradorUpdate(BaseModel):
     permiso_agregar_inventario: Optional[bool] = None
     permiso_generar_facturas: Optional[bool] = None
     permiso_agregar_personal_femenino: Optional[bool] = None
-
+    permiso_venta_1x1: Optional[bool] = None
 # --- Esquemas de Tarea ---
 class TareaBase(BaseModel):
     administrador_id: int
@@ -1184,3 +1200,8 @@ class GestorPrincipalOut(BaseModel):
 class GestorPasswordCheck(BaseModel):
     """Schema específico para verificar contraseña del Gestor Principal"""
     password: str
+
+
+print("=== DETALLE CAMPOS ===")
+for name, field in MujerCreate.model_fields.items():
+    print(f"{name}: required={field.is_required()}")

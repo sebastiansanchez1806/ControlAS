@@ -79,7 +79,6 @@
       </div>
     </main>
 
-    <!-- Modal Administrador (aquí están los switches) -->
     <div v-if="showAdminModal" class="modal-overlay">
       <div class="admin-modal">
         <div class="modal-header">
@@ -97,9 +96,9 @@
           </div>
           <div class="form-group">
             <label>Documento de Identidad</label>
-            <input 
-              v-model="currentAdmin.documento" 
-              type="text" 
+            <input
+              v-model="currentAdmin.documento"
+              type="text"
               placeholder="Número de documento"
               @input="currentAdmin.documento = currentAdmin.documento.replace(/[^0-9]/g, '')"
               maxlength="20"
@@ -112,7 +111,7 @@
           <div class="form-group">
             <label>Contraseña</label>
             <div class="password-container">
-              <input :type="passwordFieldType" v-model="currentAdmin.contraseña" 
+              <input :type="passwordFieldType" v-model="currentAdmin.contraseña"
                      :placeholder="adminModalMode === 'add' ? 'Establece una contraseña (mín. 6 caracteres)' : 'Dejar vacío para no cambiar'">
               <button class="toggle-password" type="button" @click="togglePasswordVisibility">
                 <svg v-if="passwordFieldType === 'password'" xmlns="http://www.w3.org/2000/svg" width="18" height="18"
@@ -131,15 +130,14 @@
             </div>
           </div>
 
-          <!-- Switches de permisos - SOLO aquí, dentro del modal -->
           <div class="form-group permissions-section">
             <label id="permisos">Permisos del Administrador</label>
             <div class="permissions-grid">
               <div class="permission-item">
                 <label>Ver Productos</label>
-                <div 
-                  class="switch" 
-                  :class="{ active: currentAdmin.permiso_ver_productos }" 
+                <div
+                  class="switch"
+                  :class="{ active: currentAdmin.permiso_ver_productos }"
                   @click="toggleVerProductos"
                 >
                   <div class="switch-knob"></div>
@@ -148,9 +146,9 @@
 
               <div class="permission-item">
                 <label>Agregar Inventario</label>
-                <div 
-                  class="switch" 
-                  :class="{ active: currentAdmin.permiso_agregar_inventario }" 
+                <div
+                  class="switch"
+                  :class="{ active: currentAdmin.permiso_agregar_inventario }"
                   @click="toggleAgregarInventario"
                 >
                   <div class="switch-knob"></div>
@@ -159,21 +157,31 @@
 
               <div class="permission-item">
                 <label>Generar Facturas</label>
-                <div 
-                  class="switch" 
-                  :class="{ active: currentAdmin.permiso_generar_facturas }" 
+                <div
+                  class="switch"
+                  :class="{ active: currentAdmin.permiso_generar_facturas }"
                   @click="toggleGenerarFacturas"
                 >
                   <div class="switch-knob"></div>
                 </div>
               </div>
 
-              <!-- Switch de Personal Femenino: SOLO aparece si el bar es tipo 'burdel' -->
+              <div class="permission-item">
+                <label>Venta 1x1</label>
+                <div
+                  class="switch"
+                  :class="{ active: currentAdmin.permiso_venta_1x1 }"
+                  @click="toggleVenta1x1"
+                >
+                  <div class="switch-knob"></div>
+                </div>
+              </div>
+
               <div v-if="esBurdel" class="permission-item">
                 <label>Agregar Personal Femenino</label>
-                <div 
-                  class="switch" 
-                  :class="{ active: currentAdmin.permiso_agregar_personal_femenino }" 
+                <div
+                  class="switch"
+                  :class="{ active: currentAdmin.permiso_agregar_personal_femenino }"
                   @click="togglePersonalFemenino"
                 >
                   <div class="switch-knob"></div>
@@ -195,9 +203,9 @@
               </div>
             </div>
           </div>
-          <button 
-            class="save-btn" 
-            @click="saveAdmin" 
+          <button
+            class="save-btn"
+            @click="saveAdmin"
             :disabled="isAdminLoading"
             :class="{ 'loading': isAdminLoading }"
           >
@@ -211,7 +219,6 @@
       </div>
     </div>
 
-    <!-- Modal de Tareas (sin cambios) -->
     <div v-if="showTaskModal" class="modal-overlay">
       <div class="admin-modal large-modal">
         <div class="modal-header">
@@ -219,7 +226,7 @@
           <button class="close-modal" @click="closeTaskModal">×</button>
         </div>
         <div class="modal-body">
-          <!-- ... todo el contenido del modal de tareas igual que antes ... -->
+          <!-- deja aquí el contenido real del modal de tareas que ya tenías -->
         </div>
       </div>
     </div>
@@ -249,6 +256,7 @@
     </footer>
   </div>
 </template>
+
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { useActiveBarStore } from '@/stores/activeBar'
@@ -272,7 +280,6 @@ const currentYear = ref(new Date().getFullYear())
 const isTaskLoading = ref(false)
 const isAdminLoading = ref(false)
 
-// Para saber el tipo de bar y si es burdel
 const barTipo = ref(null)
 const esBurdel = computed(() => barTipo.value === 'burdel')
 
@@ -288,7 +295,8 @@ const currentAdmin = ref({
   permiso_ver_productos: false,
   permiso_agregar_inventario: false,
   permiso_generar_facturas: false,
-  permiso_agregar_personal_femenino: false
+  permiso_agregar_personal_femenino: false,
+  permiso_venta_1x1: false
 })
 
 const selectedAdmin = ref(null)
@@ -301,12 +309,11 @@ const completedTasks = computed(() => tasks.value.filter(task => task.estado ===
 const filteredTasks = computed(() => activeTaskTab.value === 'pending' ? pendingTasks.value : completedTasks.value)
 const isNewTaskFormValid = computed(() => newTask.value.descripcion.trim() !== '' && newTask.value.fecha.trim() !== '')
 
-// --- Notificaciones bonitas al cambiar permisos ---
 const showPermissionNotification = (permisoNombre, nuevoValor, adminNombre) => {
   const isActivated = nuevoValor === true
   const icon = isActivated ? 'success' : 'warning'
   const title = isActivated ? '¡Activado!' : 'Desactivado'
-  const bgColor = isActivated ? '#10b981' : '#f59e0b' // verde / ámbar
+  const bgColor = isActivated ? '#10b981' : '#f59e0b'
 
   Swal.fire({
     title: title,
@@ -315,7 +322,7 @@ const showPermissionNotification = (permisoNombre, nuevoValor, adminNombre) => {
     toast: true,
     position: 'top-end',
     showConfirmButton: false,
-    timer: 3000,                    // ← 3 segundos (más rápido)
+    timer: 3000,
     timerProgressBar: true,
     customClass: {
       popup: 'permission-toast'
@@ -324,22 +331,13 @@ const showPermissionNotification = (permisoNombre, nuevoValor, adminNombre) => {
     color: '#fff',
     iconColor: '#fff',
     didOpen: (toastEl) => {
-      // Desaparece inmediatamente al interactuar (mouse sobre toast, clic en página o scroll)
       const hideToast = () => Swal.close()
-
-      // Mouse sobre la notificación
       toastEl.addEventListener('mouseenter', hideToast)
-
-      // Clic en cualquier parte de la página
       document.addEventListener('click', hideToast, { once: true })
-
-      // Scroll en la página
       window.addEventListener('scroll', hideToast, { once: true })
     }
   })
 }
-
-// --- MÉTODOS API ---
 
 const fetchAdmins = async (barId) => {
   if (!barId) {
@@ -372,7 +370,6 @@ const fetchBarInfo = async () => {
   try {
     const res = await axios.get(`${API_BASE_URL}/bar_tipo/${activeBarStore.id}`)
     barTipo.value = res.data.tipo
-    console.log('Tipo de bar cargado:', barTipo.value)
   } catch (err) {
     console.error('Error obteniendo tipo de bar:', err)
   }
@@ -391,15 +388,14 @@ const saveAdmin = async () => {
     correo,
     documento,
     telefono,
-    contraseña: password
+    contraseña: password,
+    permiso_venta_1x1: !!currentAdmin.value.permiso_venta_1x1
   }
 
-  // Forzar permiso a false si el bar NO es burdel
   if (!esBurdel.value) {
     payload.permiso_agregar_personal_femenino = false
   }
 
-  // VALIDACIONES
   if (adminModalMode.value === 'add') {
     if (!nombre || !telefono || !correo || !documento || !password) {
       Swal.fire('Error', 'Nombre, correo, documento, teléfono y contraseña son requeridos.', 'error')
@@ -463,8 +459,6 @@ const confirmDeleteAdmin = (admin) => {
   })
 }
 
-// --- MÉTODOS UI Y UTILERÍAS ---
-
 const goBack = () => {
   window.history.back()
 }
@@ -488,7 +482,8 @@ const openAdminModal = (mode, admin = null) => {
       permiso_ver_productos: admin.permiso_ver_productos ?? false,
       permiso_agregar_inventario: admin.permiso_agregar_inventario ?? false,
       permiso_generar_facturas: admin.permiso_generar_facturas ?? false,
-      permiso_agregar_personal_femenino: admin.permiso_agregar_personal_femenino ?? false
+      permiso_agregar_personal_femenino: admin.permiso_agregar_personal_femenino ?? false,
+      permiso_venta_1x1: admin.permiso_venta_1x1 ?? false
     }
   } else {
     currentAdmin.value = {
@@ -503,7 +498,8 @@ const openAdminModal = (mode, admin = null) => {
       permiso_ver_productos: false,
       permiso_agregar_inventario: false,
       permiso_generar_facturas: false,
-      permiso_agregar_personal_femenino: false
+      permiso_agregar_personal_femenino: false,
+      permiso_venta_1x1: false
     }
   }
   showAdminModal.value = true
@@ -642,11 +638,9 @@ const formatDate = (dateString) => {
   })
 }
 
-// NUEVO: Funciones para manejar clics en switches con notificación inmediata
 const toggleVerProductos = () => {
-  const oldValue = currentAdmin.value.permiso_ver_productos
   currentAdmin.value.permiso_ver_productos = !currentAdmin.value.permiso_ver_productos
-  
+
   if (adminModalMode.value === 'edit') {
     showPermissionNotification(
       'ver productos en el menú principal',
@@ -657,9 +651,8 @@ const toggleVerProductos = () => {
 }
 
 const toggleAgregarInventario = () => {
-  const oldValue = currentAdmin.value.permiso_agregar_inventario
   currentAdmin.value.permiso_agregar_inventario = !currentAdmin.value.permiso_agregar_inventario
-  
+
   if (adminModalMode.value === 'edit') {
     showPermissionNotification(
       'agregar o sumar al inventario',
@@ -670,9 +663,8 @@ const toggleAgregarInventario = () => {
 }
 
 const toggleGenerarFacturas = () => {
-  const oldValue = currentAdmin.value.permiso_generar_facturas
   currentAdmin.value.permiso_generar_facturas = !currentAdmin.value.permiso_generar_facturas
-  
+
   if (adminModalMode.value === 'edit') {
     showPermissionNotification(
       'generar factura diaria',
@@ -682,10 +674,21 @@ const toggleGenerarFacturas = () => {
   }
 }
 
+const toggleVenta1x1 = () => {
+  currentAdmin.value.permiso_venta_1x1 = !currentAdmin.value.permiso_venta_1x1
+
+  if (adminModalMode.value === 'edit') {
+    showPermissionNotification(
+      'venta 1x1',
+      currentAdmin.value.permiso_venta_1x1,
+      currentAdmin.value.nombre || 'el administrador'
+    )
+  }
+}
+
 const togglePersonalFemenino = () => {
-  const oldValue = currentAdmin.value.permiso_agregar_personal_femenino
   currentAdmin.value.permiso_agregar_personal_femenino = !currentAdmin.value.permiso_agregar_personal_femenino
-  
+
   if (adminModalMode.value === 'edit' && esBurdel.value) {
     showPermissionNotification(
       'agregar personal femenino',
@@ -701,7 +704,7 @@ onMounted(() => {
     fetchBarInfo()
   }
 })
-</script>
+</script> 
 <style scoped>
 .permission-toast {
   font-family: 'Montserrat', sans-serif !important;

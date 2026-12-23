@@ -99,6 +99,17 @@
             </div>
           </div>
 
+          <button type="button" class="btn-mujeres-noche" @click="abrirMujeres">
+            <span class="btn-mujeres-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><circle cx="16" cy="9" r="2.2" /><path d="M3.5 18.5c.6-2.6 2.8-4 5.5-4s4.9 1.4 5.5 4" /><path d="M14 14.6c1.5-.4 3.2.2 4.2 1.6.6.8.9 1.7.9 2.3" /></svg>
+            </span>
+            <span class="btn-mujeres-txt">
+              <strong>Mujeres de la noche</strong>
+              <small>Turnos, fichas, ratos y cómo quedaría la venta</small>
+            </span>
+            <span class="btn-mujeres-badge">{{ resumenNoche ? resumenNoche.mujeres : '–' }}</span>
+          </button>
+
           <!-- Gastos en tiempo real -->
           <div v-if="gastosActuales.length > 0" class="gastos-actuales">
             <div class="gastos-header">
@@ -428,7 +439,7 @@
               <template v-if="gastosUnicos.length">
                 <TransitionGroup name="gasto" tag="ul" class="items">
                   <li v-for="g in gastosVisiblesDetalle" :key="g.concepto + '|' + g.precio" class="item-gasto">
-                    <span class="item-nombre">{{ g.concepto }}</span>
+                    <span class="item-nombre">{{ nombreGasto(g) }}</span>
                     <strong class="item-precio item-precio-gasto">− $ {{ formatearMoneda(g.precio) }}</strong>
                   </li>
                 </TransitionGroup>
@@ -449,7 +460,32 @@
               <p v-else class="bloque-vacio">Sin gastos registrados.</p>
             </div>
 
-            <!-- 3. Total vendido por producto (el más vendido primero) -->
+            <div v-if="resumenFactura" class="bloque bloque-sobras">
+              <div class="bloque-cabecera">
+                <h3><span class="punto punto-sobra"></span>Fichas que sobraron</h3>
+              </div>
+              <p v-if="!huboSobras(resumenFactura)" class="bloque-vacio">No sobró ninguna ficha.</p>
+              <ul v-else class="items">
+                <li v-if="resumenFactura.shows?.sobraron" class="item-gasto">
+                  <span class="item-nombre">{{ resumenFactura.shows.sobraron }} {{ resumenFactura.shows.sobraron === 1 ? 'show' : 'shows' }}</span>
+                  <strong class="item-precio">$ {{ formatearMoneda(resumenFactura.shows.dinero_sobro) }}</strong>
+                </li>
+                <li v-if="resumenFactura.coronitas?.sobraron" class="item-gasto">
+                  <span class="item-nombre">{{ resumenFactura.coronitas.sobraron }} {{ resumenFactura.coronitas.sobraron === 1 ? 'coronita' : 'coronitas' }}</span>
+                  <strong class="item-precio">$ {{ formatearMoneda(resumenFactura.coronitas.dinero_sobro) }}</strong>
+                </li>
+                <li v-if="resumenFactura.trago?.sobro" class="item-gasto">
+                  <span class="item-nombre">Fichas de trago</span>
+                  <strong class="item-precio">$ {{ formatearMoneda(resumenFactura.trago.sobro) }}</strong>
+                </li>
+                <li class="item-gasto mn-total-fila">
+                  <span class="item-nombre">Total que sobró</span>
+                  <strong class="item-precio">$ {{ formatearMoneda(resumenFactura.total_sobro) }}</strong>
+                </li>
+              </ul>
+            </div>
+
+            <!-- 3. Total vendido por producto -->
             <div class="bloque">
               <div class="bloque-cabecera">
                 <h3><span class="punto punto-rosa"></span>Vendido por producto</h3>
@@ -517,10 +553,6 @@
                       <span class="avatar">{{ inicialesDe(m.nombre) }}</span>
                       <span class="item-info">
                         <strong class="item-nombre">{{ m.nombre }}</strong>
-                        <small>
-                          {{ m.unidades }} {{ m.unidades === 1 ? 'unidad' : 'unidades' }} · {{ m.numVentas }}
-                          {{ m.numVentas === 1 ? 'venta' : 'ventas' }}
-                        </small>
                         <span class="fila-barra" aria-hidden="true">
                           <span class="fila-barra-fill barra-mesero" :style="{ width: porcentajeMeseroDetalle(m) + '%' }"></span>
                         </span>
@@ -538,7 +570,7 @@
                 <button
                   v-if="meserosDetalle.length > LIMITE_LISTA"
                   type="button"
-                  class="ver-mas ver-mas-centro ver-mas-verde"
+                  class="ver-mas ver-mas-centro"
                   :aria-expanded="verTodosMeseros"
                   @click="verTodosMeseros = !verTodosMeseros"
                 >
@@ -548,41 +580,37 @@
                   </svg>
                 </button>
               </template>
-              <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
+              <p v-else class="bloque-vacio">No hay ventas por mesero.</p>
             </div>
 
-            <!-- 5. Historial de venta -->
+            <!-- 5. Historial de ventas -->
             <div class="bloque">
               <div class="bloque-cabecera">
-                <h3><span class="punto punto-azul"></span>Historial de venta</h3>
+                <h3><span class="punto punto-azul"></span>Historial de ventas</h3>
                 <span>{{ ventasDetalle.length }}</span>
               </div>
 
               <template v-if="ventasDetalle.length">
                 <TransitionGroup name="gasto" tag="ul" class="items">
                   <li
-                    v-for="(item, i) in ventasDetalleVisible"
-                    :key="item.nombre + '-' + i"
+                    v-for="(v, i) in ventasDetalleVisible"
+                    :key="v.id ?? 'd-' + i"
                     class="item-venta"
                     :style="{ '--i': Math.min(i, 8) }"
                   >
-                    <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
+                    <img :src="v.imagen || IMG_VACIA" :alt="v.nombre" class="item-img" loading="lazy" />
                     <span class="item-info">
-                      <strong class="item-nombre">{{ item.nombre }}</strong>
-                      <small>
-                        {{ item.fecha ? formatearHora(aFecha(item.fecha)) : '--:--' }}
-                        · {{ nombreMesero(item) }}
-                      </small>
-                      <small class="item-cantidad">{{ item.cantidad }} {{ item.cantidad === 1 ? 'unidad' : 'unidades' }}</small>
+                      <strong class="item-nombre">{{ v.nombre }}</strong>
+                      <small>{{ formatearHora(aFecha(v.fecha)) }} · {{ meseroParaVenta(v, meseroReemplazoFactura) }}</small>
                     </span>
-                    <strong class="item-precio">$ {{ formatearMoneda(item.subtotal) }}</strong>
+                    <span class="item-precio">$ {{ formatearMoneda(v.subtotal) }}</span>
                   </li>
                 </TransitionGroup>
 
                 <button
                   v-if="ventasDetalle.length > LIMITE_LISTA"
                   type="button"
-                  class="ver-mas ver-mas-centro ver-mas-azul"
+                  class="ver-mas ver-mas-centro"
                   :aria-expanded="verTodosHistorialVentas"
                   @click="verTodosHistorialVentas = !verTodosHistorialVentas"
                 >
@@ -592,38 +620,161 @@
                   </svg>
                 </button>
               </template>
-              <p v-else class="bloque-vacio">No se registraron ventas en este turno.</p>
+              <p v-else class="bloque-vacio">Sin ventas en este turno.</p>
+            </div>
+
+            <div v-if="resumenFactura" class="bloque">
+              <div class="bloque-cabecera">
+                <h3><span class="punto punto-mujer"></span>Mujeres de la noche</h3>
+                <span>{{ resumenFactura.mujeres }}</span>
+              </div>
+              <p v-if="!resumenFactura.personas?.length" class="bloque-vacio">Nadie trabajó esta noche.</p>
+              <div v-else class="mn-lista">
+                <article v-for="p in resumenFactura.personas" :key="p.id" class="mn-card">
+                  <div class="mn-card-top">
+                    <div>
+                      <strong>{{ p.nombre }}</strong>
+                      <small v-if="p.hora_entrada">Entrada {{ formatearHora(aFecha(p.hora_entrada)) }}</small>
+                    </div>
+                    <span class="mn-pill" :class="p.pagada ? 'mn-pill-ok' : 'mn-pill-trabaja'">{{ textoEstadoMujer(p) }}</span>
+                  </div>
+                  <div class="mn-linea"><span>Turno</span><strong>$ {{ formatearMoneda(p.valor_turno) }}</strong></div>
+                  <div v-if="p.shows" class="mn-linea"><span>{{ p.shows }} {{ p.shows === 1 ? 'show' : 'shows' }}</span><strong>$ {{ formatearMoneda(p.shows_dinero) }}</strong></div>
+                  <div v-if="p.coronitas" class="mn-linea"><span>{{ p.coronitas }} {{ p.coronitas === 1 ? 'coronita' : 'coronitas' }}</span><strong>$ {{ formatearMoneda(p.coronitas_dinero) }}</strong></div>
+                  <div v-if="p.trago" class="mn-linea"><span>Trago</span><strong>$ {{ formatearMoneda(p.trago) }}</strong></div>
+                  <div v-if="p.ratos_total" class="mn-linea"><span>Ratos</span><strong>$ {{ formatearMoneda(p.ratos_total) }}</strong></div>
+                  <div v-for="(r, i) in p.ratos" :key="p.id + '-r-' + i" class="mn-rato">
+                    {{ r.minutos }} min · cobró $ {{ formatearMoneda(r.valor) }} · {{ r.piezas }} {{ r.piezas === 1 ? 'pieza' : 'piezas' }} · queda $ {{ formatearMoneda(r.queda) }}
+                  </div>
+                  <div class="mn-linea mn-linea-total"><span>Total de la noche</span><strong>$ {{ formatearMoneda(p.total) }}</strong></div>
+                </article>
+              </div>
             </div>
           </div>
-
-          <footer class="hoja-pie">
-            <button type="button" class="btn-prim" @click="cerrarDetalle">Listo</button>
-          </footer>
         </section>
       </div>
     </Transition>
 
-    <!-- Ventana emergente: detalle de un mesero -->
+    <!-- Hoja: mujeres de la noche -->
     <Transition name="hoja">
-      <div v-if="mostrarMesero" class="hoja-fondo hoja-fondo-mesero" @click.self="cerrarMesero">
-        <section class="hoja hoja-mesero" role="dialog" aria-modal="true" aria-labelledby="titulo-mesero">
+      <div v-if="mostrarMujeres" class="hoja-fondo" @click.self="cerrarMujeres">
+        <section class="hoja hoja-mujeres" role="dialog" aria-modal="true" aria-labelledby="titulo-mujeres">
           <span class="hoja-agarre" aria-hidden="true"></span>
+          <header class="hoja-cabecera">
+            <div>
+              <span class="hoja-etiqueta">Noche</span>
+              <h2 id="titulo-mujeres">Mujeres</h2>
+              <p v-if="resumenNoche">{{ resumenNoche.mujeres }} {{ resumenNoche.mujeres === 1 ? 'mujer' : 'mujeres' }} · {{ resumenNoche.pagadas }} pagadas · {{ resumenNoche.sin_pagar }} en turno</p>
+            </div>
+            <button type="button" class="btn-cerrar" @click="cerrarMujeres" aria-label="Cerrar">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+            </button>
+          </header>
+          <div class="hoja-cuerpo">
+            <div v-if="cargandoMujeres && !resumenNoche" class="estado" role="status">
+              <span class="spinner spinner-grande" aria-hidden="true"></span>
+              <p>Cargando la noche…</p>
+            </div>
+            <div v-else-if="errorMujeres" class="estado">
+              <p class="estado-titulo">{{ errorMujeres }}</p>
+              <button type="button" class="btn-secundario" @click="abrirMujeres">Reintentar</button>
+            </div>
+            <template v-else-if="resumenNoche">
+              <div class="mn-hero">
+                <span class="mn-kicker">Si se entregan todas las fichas</span>
+                <strong class="mn-hero-valor"><span class="moneda">$</span>{{ formatearMoneda(resumenNoche.quedaria) }}</strong>
+                <p class="mn-nota">También las que todavía no se han dado. La pieza del rato ya va en la venta, no se resta otra vez.</p>
+              </div>
 
+              <div class="mn-stats">
+                <div><strong>{{ resumenNoche.mujeres }}</strong><span>mujeres</span></div>
+                <div><strong>{{ resumenNoche.pagadas }}</strong><span>pagadas</span></div>
+                <div><strong>{{ resumenNoche.sin_pagar }}</strong><span>en turno</span></div>
+              </div>
+
+              <div class="mn-grid">
+                <div class="mn-chip"><span>Turnos</span><strong>$ {{ formatearMoneda(resumenNoche.turnos_total) }}</strong></div>
+                <div class="mn-chip"><span>Shows</span><strong>{{ resumenNoche.shows.asignadas }} · $ {{ formatearMoneda(resumenNoche.shows.dinero_asignado) }}</strong></div>
+                <div class="mn-chip"><span>Coronitas</span><strong>{{ resumenNoche.coronitas.asignadas }} · $ {{ formatearMoneda(resumenNoche.coronitas.dinero_asignado) }}</strong></div>
+                <div class="mn-chip"><span>Trago</span><strong>$ {{ formatearMoneda(resumenNoche.trago.asignado) }}</strong></div>
+                <div class="mn-chip"><span>Ratos</span><strong>$ {{ formatearMoneda(resumenNoche.ratos_total) }}</strong></div>
+                <div class="mn-chip mn-chip-sobra">
+                  <span>Sobran</span>
+                  <strong v-if="huboSobras(resumenNoche)">$ {{ formatearMoneda(resumenNoche.total_sobro) }}</strong>
+                  <strong v-else>Ninguna</strong>
+                </div>
+              </div>
+
+              <div class="mn-cuenta">
+                <div class="mn-linea"><span>Venta</span><strong>$ {{ formatearMoneda(resumenNoche.venta) }}</strong></div>
+                <div class="mn-linea"><span>Otros gastos</span><strong>− $ {{ formatearMoneda(resumenNoche.gastos_otros) }}</strong></div>
+                <div class="mn-linea"><span>Turnos</span><strong>− $ {{ formatearMoneda(resumenNoche.turnos_total) }}</strong></div>
+                <div class="mn-linea"><span>Shows, todas ({{ resumenNoche.shows.descontar }})</span><strong>− $ {{ formatearMoneda(resumenNoche.shows.dinero_descontar) }}</strong></div>
+                <div class="mn-linea"><span>Coronitas, todas ({{ resumenNoche.coronitas.descontar }})</span><strong>− $ {{ formatearMoneda(resumenNoche.coronitas.dinero_descontar) }}</strong></div>
+                <div class="mn-linea"><span>Trago, todo</span><strong>− $ {{ formatearMoneda(resumenNoche.trago.descontar) }}</strong></div>
+                <div class="mn-linea mn-linea-total"><span>Quedaría</span><strong>$ {{ formatearMoneda(resumenNoche.quedaria) }}</strong></div>
+              </div>
+
+              <div v-if="huboSobras(resumenNoche)" class="mn-sobras">
+                <span class="mn-kicker">Fichas que sobran ahora</span>
+                <div v-if="resumenNoche.shows.sobraron" class="mn-linea"><span>{{ resumenNoche.shows.sobraron }} {{ resumenNoche.shows.sobraron === 1 ? 'show' : 'shows' }}</span><strong>$ {{ formatearMoneda(resumenNoche.shows.dinero_sobro) }}</strong></div>
+                <div v-if="resumenNoche.coronitas.sobraron" class="mn-linea"><span>{{ resumenNoche.coronitas.sobraron }} {{ resumenNoche.coronitas.sobraron === 1 ? 'coronita' : 'coronitas' }}</span><strong>$ {{ formatearMoneda(resumenNoche.coronitas.dinero_sobro) }}</strong></div>
+                <div v-if="resumenNoche.trago.sobro" class="mn-linea"><span>Trago</span><strong>$ {{ formatearMoneda(resumenNoche.trago.sobro) }}</strong></div>
+              </div>
+
+              <h3 class="mn-seccion">Cada una</h3>
+              <p v-if="!resumenNoche.personas.length" class="bloque-vacio">Todavía no hay mujeres en esta noche.</p>
+              <div v-else class="mn-lista">
+                <article v-for="p in resumenNoche.personas" :key="p.id" class="mn-persona">
+                  <div class="mn-persona-top">
+                    <span class="mn-avatar" aria-hidden="true">{{ inicialesDe(p.nombre) }}</span>
+                    <div class="mn-persona-nom">
+                      <strong>{{ p.nombre }}</strong>
+                      <small v-if="p.hora_entrada">Entró {{ formatearHora(aFecha(p.hora_entrada)) }}</small>
+                    </div>
+                    <span class="mn-pill" :class="p.pagada ? 'mn-pill-ok' : 'mn-pill-trabaja'">{{ textoEstadoMujer(p) }}</span>
+                  </div>
+                  <div class="mn-persona-datos">
+                    <span>Turno <b>$ {{ formatearMoneda(p.valor_turno) }}</b></span>
+                    <span v-if="p.shows">{{ p.shows }} {{ p.shows === 1 ? 'show' : 'shows' }} <b>$ {{ formatearMoneda(p.shows_dinero) }}</b></span>
+                    <span v-if="p.coronitas">{{ p.coronitas }} {{ p.coronitas === 1 ? 'coronita' : 'coronitas' }} <b>$ {{ formatearMoneda(p.coronitas_dinero) }}</b></span>
+                    <span v-if="p.trago">Trago <b>$ {{ formatearMoneda(p.trago) }}</b></span>
+                    <span v-if="p.ratos_total">Ratos <b>$ {{ formatearMoneda(p.ratos_total) }}</b></span>
+                  </div>
+                  <p v-for="(r, i) in p.ratos" :key="p.id + '-r-' + i" class="mn-rato">
+                    {{ r.minutos }} min · cobró $ {{ formatearMoneda(r.valor) }} · {{ r.piezas }} {{ r.piezas === 1 ? 'pieza' : 'piezas' }} · queda $ {{ formatearMoneda(r.queda) }}
+                  </p>
+                  <div class="mn-persona-pie">
+                    <span>Total de la noche</span>
+                    <strong>$ {{ formatearMoneda(p.total) }}</strong>
+                  </div>
+                </article>
+              </div>
+            </template>
+          </div>
+        </section>
+      </div>
+    </Transition>
+
+    <!-- Hoja: detalle de mesero -->
+    <Transition name="hoja">
+      <div v-if="mostrarMesero" class="hoja-fondo" @click.self="cerrarMesero">
+        <section class="hoja hoja-mesero" role="dialog" aria-modal="true">
+          <span class="hoja-agarre" aria-hidden="true"></span>
           <header class="hoja-cabecera">
             <div class="mesero-cab" :style="{ '--tono': tonoDe(meseroActivo.nombre) }">
-              <span class="avatar avatar-lg">{{ inicialesDe(meseroActivo.nombre) }}</span>
+              <span class="avatar">{{ inicialesDe(meseroActivo.nombre) }}</span>
               <div class="mesero-cab-texto">
-                <span class="hoja-etiqueta">Mesero {{ indiceMesero + 1 }} de {{ listaMeseros.length }}</span>
-                <h2 id="titulo-mesero">{{ meseroActivo.nombre }}</h2>
+                <span class="hoja-etiqueta">Mesero</span>
+                <h2>{{ meseroActivo.nombre }}</h2>
               </div>
             </div>
-            <button type="button" class="btn-cerrar" @click="cerrarMesero" aria-label="Cerrar mesero">
+            <button type="button" class="btn-cerrar" @click="cerrarMesero" aria-label="Cerrar">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
             </button>
           </header>
 
-          <!-- Pestañas para pasar de un mesero a otro -->
-          <nav v-if="listaMeseros.length > 1" class="mesero-tabs" aria-label="Meseros">
+          <div v-if="listaMeseros.length > 1" class="mesero-tabs">
             <button
               v-for="(m, i) in listaMeseros"
               :key="m.nombre"
@@ -631,13 +782,12 @@
               class="mesero-tab"
               :class="{ activo: i === indiceMesero }"
               :style="{ '--tono': tonoDe(m.nombre) }"
-              :aria-current="i === indiceMesero ? 'true' : undefined"
               @click="irAMesero(i)"
             >
               <span class="avatar">{{ inicialesDe(m.nombre) }}</span>
               {{ m.nombre }}
             </button>
-          </nav>
+          </div>
 
           <div
             ref="cuerpoMesero"
@@ -646,63 +796,40 @@
             @touchend.passive="tocarFin"
           >
             <Transition :name="direccion > 0 ? 'desliza-der' : 'desliza-izq'" mode="out-in">
-              <div
-                :key="meseroActivo.nombre"
-                class="mesero-contenido"
-                :style="{ '--tono': tonoDe(meseroActivo.nombre) }"
-              >
-                <!-- Total del mesero -->
+              <div :key="meseroActivo.nombre" class="mesero-contenido" :style="{ '--tono': tonoDe(meseroActivo.nombre) }">
                 <div class="mesero-total">
                   <span class="neto-label">Total vendido</span>
                   <strong class="mesero-total-valor">
                     <span class="moneda">$</span>{{ formatearMoneda(meseroActivo.total) }}
                   </strong>
                   <div class="mesero-pills">
-                    <span class="pill">
-                      {{ meseroActivo.unidades }} {{ meseroActivo.unidades === 1 ? 'unidad' : 'unidades' }}
-                    </span>
-                    <span class="pill">
-                      {{ meseroActivo.numVentas }} {{ meseroActivo.numVentas === 1 ? 'venta' : 'ventas' }}
-                    </span>
-                    <span v-if="listaMeseros.length > 1" class="pill pill-destacado">
-                      {{ participacionMesero }}% del total
-                    </span>
+                    <span class="pill">{{ meseroActivo.unidades }} unidades</span>
+                    <span class="pill">{{ meseroActivo.numVentas }} ventas</span>
+                    <span class="pill pill-destacado">{{ participacionMesero }}% del total</span>
                   </div>
                 </div>
 
-                <!-- Variador -->
-                <div class="segmentado segmentado-modal" role="tablist" aria-label="Cambiar vista del mesero">
+                <div class="segmentado segmentado-modal" role="tablist">
                   <button
                     type="button"
-                    role="tab"
                     class="segmentado-btn"
                     :class="{ activo: vistaMesero === 'productos' }"
-                    :aria-selected="vistaMesero === 'productos'"
                     @click="vistaMesero = 'productos'"
                   >
-                    Lo que vendió
-                    <span class="segmentado-cuenta">{{ meseroActivo.productos.length }}</span>
+                    Productos
                   </button>
                   <button
                     type="button"
-                    role="tab"
                     class="segmentado-btn"
                     :class="{ activo: vistaMesero === 'historial' }"
-                    :aria-selected="vistaMesero === 'historial'"
                     @click="vistaMesero = 'historial'"
                   >
                     Historial
-                    <span class="segmentado-cuenta">{{ meseroActivo.ventas.length }}</span>
                   </button>
                 </div>
 
                 <ul v-if="vistaMesero === 'productos'" class="items">
-                  <li
-                    v-for="(p, i) in meseroActivo.productos"
-                    :key="p.nombre"
-                    class="item-prod"
-                    :style="{ '--i': Math.min(i, 8) }"
-                  >
+                  <li v-for="(p, i) in meseroActivo.productos" :key="p.nombre" class="item-prod" :style="{ '--i': Math.min(i, 8) }">
                     <img :src="p.imagen || IMG_VACIA" :alt="p.nombre" class="item-img" loading="lazy" />
                     <span class="item-info">
                       <strong class="item-nombre">{{ p.nombre }}</strong>
@@ -711,51 +838,33 @@
                       </span>
                     </span>
                     <span class="item-prod-der">
-                      <strong>× {{ p.cantidad }}</strong>
+                      <strong>{{ p.cantidad }}</strong>
                       <small>$ {{ formatearMoneda(p.subtotal) }}</small>
                     </span>
                   </li>
                 </ul>
 
                 <ul v-else class="items">
-                  <li
-                    v-for="(item, i) in meseroActivo.ventas"
-                    :key="(item.id ?? 'v') + '-' + i"
-                    class="item-venta"
-                    :style="{ '--i': Math.min(i, 8) }"
-                  >
-                    <img :src="item.imagen || IMG_VACIA" :alt="item.nombre" class="item-img" loading="lazy" />
+                  <li v-for="(v, i) in meseroActivo.ventas" :key="v.id ?? 'mv-' + i" class="item-venta" :style="{ '--i': Math.min(i, 8) }">
+                    <img :src="v.imagen || IMG_VACIA" :alt="v.nombre" class="item-img" loading="lazy" />
                     <span class="item-info">
-                      <strong class="item-nombre">{{ item.nombre }}</strong>
-                      <small>{{ item.fecha ? formatearHora(aFecha(item.fecha)) : '--:--' }}</small>
-                      <small class="item-cantidad">{{ item.cantidad }} {{ item.cantidad === 1 ? 'unidad' : 'unidades' }}</small>
+                      <strong class="item-nombre">{{ v.nombre }}</strong>
+                      <small>{{ formatearHora(aFecha(v.fecha)) }}</small>
                     </span>
-                    <strong class="item-precio">$ {{ formatearMoneda(item.subtotal) }}</strong>
+                    <span class="item-precio">$ {{ formatearMoneda(v.subtotal) }}</span>
                   </li>
                 </ul>
               </div>
             </Transition>
           </div>
 
-          <footer class="hoja-pie mesero-pie">
-            <button
-              type="button"
-              class="btn-nav"
-              :disabled="listaMeseros.length < 2"
-              @click="moverMesero(-1)"
-              aria-label="Mesero anterior"
-            >
+          <footer v-if="listaMeseros.length > 1" class="hoja-pie mesero-pie">
+            <button type="button" class="btn-nav" @click="moverMesero(-1)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg>
-              <span>{{ anteriorNombre || 'Anterior' }}</span>
+              <span>{{ anteriorNombre }}</span>
             </button>
-            <button
-              type="button"
-              class="btn-nav btn-nav-sig"
-              :disabled="listaMeseros.length < 2"
-              @click="moverMesero(1)"
-              aria-label="Mesero siguiente"
-            >
-              <span>{{ siguienteNombre || 'Siguiente' }}</span>
+            <button type="button" class="btn-nav btn-nav-sig" @click="moverMesero(1)">
+              <span>{{ siguienteNombre }}</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5" /></svg>
             </button>
           </footer>
@@ -767,10 +876,10 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import axios from 'axios'
-import { API_BASE_URL } from '@/config/api'
+import { API_BASE_URL } from '../config/api'
 
 const router = useRouter()
 const route = useRoute()
@@ -789,6 +898,12 @@ const girando = ref(false)
 const primeraCarga = ref(true)
 const errorCarga = ref(false)
 const gastosActuales = ref([])
+const turnosMujeres = ref([])
+const turnoAbiertoId = ref(null)
+const resumenNoche = ref(null)
+const mostrarMujeres = ref(false)
+const cargandoMujeres = ref(false)
+const errorMujeres = ref('')
 const totalGastosActual = ref(0)
 const ventasRealizadas = ref([])
 const fechaInicio = ref(null)
@@ -798,15 +913,12 @@ const busqueda = ref('')
 const tamanoLote = 8
 const limiteVisible = ref(tamanoLote)
 
-/* Vista del panel principal: 'productos' | 'historial' */
 const vista = ref('productos')
 
-/* Gastos: ver más / ver menos */
 const LIMITE_GASTOS = 3
 const verTodosGastos = ref(false)
 const verTodosGastosDetalle = ref(false)
 
-/* Listas de la factura: ver más / ver menos */
 const LIMITE_LISTA = 5
 const verTodosRanking = ref(false)
 const verTodosHistorialVentas = ref(false)
@@ -816,7 +928,6 @@ const gastosVisiblesActuales = computed(() =>
   verTodosGastos.value ? gastosActuales.value : gastosActuales.value.slice(0, LIMITE_GASTOS)
 )
 
-/* ---------- Totales ---------- */
 const ventaTotal = computed(() =>
   ventasRealizadas.value.reduce((suma, v) => suma + (v.total || 0), 0)
 )
@@ -827,7 +938,6 @@ const unidadesTotales = computed(() =>
 
 const netoParcial = computed(() => ventaTotal.value - (totalGastosActual.value || 0))
 
-/* ---------- Números animados (cuentan hasta el valor nuevo) ---------- */
 const prefiereMenosMovimiento = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -860,7 +970,6 @@ const contadorNeto = crearContador(netoParcial)
 const ventaMostrada = contadorVenta.mostrado
 const netoMostrado = contadorNeto.mostrado
 
-/* ---------- Formatos ---------- */
 const formatearMoneda = (valor) => new Intl.NumberFormat('es-CO').format(valor || 0)
 
 const formatearFechaHora = (d) =>
@@ -879,7 +988,12 @@ const formatearHora = (d) =>
     ? new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
     : '—'
 
-// new Date(null) da 1970, así que se descarta null/vacío antes de convertir
+const nombreGasto = (gasto) => {
+  const c = String(gasto?.concepto || '').trim().toLowerCase()
+  if (c === 'agua' || c === 'menaje') return 'Menaje'
+  return gasto.concepto
+}
+
 const aFecha = (v) => {
   if (v === null || v === undefined || v === '') return null
   const d = new Date(v)
@@ -909,7 +1023,6 @@ const duracionDe = (t) => {
   return h ? `${h} h ${m} min` : `${m} min`
 }
 
-/* ---------- Meseros: utilidades ---------- */
 const nombreMesero = (v) => {
   const m = v?.mesero_nombre ?? v?.nombre_mesero ?? v?.mesero
   const n = typeof m === 'object' && m !== null ? m.nombre : m
@@ -917,7 +1030,32 @@ const nombreMesero = (v) => {
   return limpio || SIN_MESERO
 }
 
-// Un color estable por mesero (a partir de su nombre)
+const nombresMujeresNoche = computed(() => {
+  const set = new Set()
+  const meter = (nombre) => {
+    const n = String(nombre || '').trim().toLowerCase()
+    if (n) set.add(n)
+  }
+  for (const p of resumenNoche.value?.personas || []) meter(p.nombre)
+  for (const t of turnosMujeres.value || []) meter(t.mujer?.nombre)
+  for (const p of turnoSeleccionado.value?.resumen_mujeres?.personas || []) meter(p.nombre)
+  return set
+})
+
+const meseroCualquiera = (lista) => {
+  for (const v of lista) {
+    const nombre = nombreMesero(v)
+    if (nombre !== SIN_MESERO && !nombresMujeresNoche.value.has(nombre.toLowerCase())) return nombre
+  }
+  return SIN_MESERO
+}
+
+const meseroParaVenta = (v, repuesto) => {
+  const nombre = nombreMesero(v)
+  if (nombresMujeresNoche.value.has(nombre.toLowerCase())) return repuesto || SIN_MESERO
+  return nombre
+}
+
 const tonoDe = (nombre) => {
   let h = 0
   for (const c of String(nombre)) h = (h * 31 + c.codePointAt(0)) % 360
@@ -930,7 +1068,6 @@ const inicialesDe = (nombre) => {
   return ((p[0][0] || '') + (p.length > 1 ? p[1][0] || '' : '')).toUpperCase()
 }
 
-// Más reciente primero (por fecha; si no hay, por id)
 const ordenarRecientes = (a, b) => {
   const fa = a.fecha ? new Date(a.fecha).getTime() || 0 : 0
   const fb = b.fecha ? new Date(b.fecha).getTime() || 0 : 0
@@ -938,7 +1075,6 @@ const ordenarRecientes = (a, b) => {
   return (Number(b.id) || 0) - (Number(a.id) || 0)
 }
 
-// Agrupa ventas normalizadas {nombre, imagen, cantidad, subtotal, mesero, fecha}
 const agruparPorMesero = (lista) => {
   const mapa = new Map()
   for (const v of lista) {
@@ -978,7 +1114,6 @@ const agruparPorMesero = (lista) => {
     .map((m, i) => ({ ...m, puesto: i + 1 }))
 }
 
-/* ---------- Productos (turno en curso) ---------- */
 const resumenPorProducto = computed(() => {
   const mapa = {}
   for (const venta of ventasRealizadas.value) {
@@ -991,7 +1126,6 @@ const resumenPorProducto = computed(() => {
     }
     mapa[venta.producto].cantidadVendida += venta.cantidad
   }
-  // Más vendido primero (puesto 1 = el que más se vende)
   return Object.values(mapa)
     .sort((a, b) => b.cantidadVendida - a.cantidadVendida)
     .map((item, i) => ({ ...item, puesto: i + 1 }))
@@ -1001,24 +1135,23 @@ const maxVendido = computed(() => resumenPorProducto.value[0]?.cantidadVendida |
 const porcentajeDe = (item) =>
   Math.max(6, Math.round((item.cantidadVendida / maxVendido.value) * 100))
 
-/* Ventas normalizadas del turno en curso */
-const ventasActualesNorm = computed(() =>
-  ventasRealizadas.value.map((v) => ({
+const ventasActualesNorm = computed(() => {
+  const repuesto = meseroCualquiera(ventasRealizadas.value)
+  return ventasRealizadas.value.map((v) => ({
     id: v.id,
     nombre: v.producto,
     imagen: v.imagen,
     cantidad: v.cantidad,
     subtotal: v.total,
-    mesero: v.mesero,
+    mesero: meseroParaVenta(v, repuesto),
     fecha: v.fecha
   }))
-)
+})
 
 const historialVentas = computed(() => [...ventasActualesNorm.value].sort(ordenarRecientes))
 
 const meserosActuales = computed(() => agruparPorMesero(ventasActualesNorm.value))
 
-/* Lista activa según la vista + búsqueda */
 const resumenFiltrado = computed(() => {
   const q = busqueda.value.toLowerCase().trim()
   if (!q) return resumenPorProducto.value
@@ -1041,7 +1174,6 @@ const listaActiva = computed(() =>
 const listaVisibles = computed(() => listaActiva.value.slice(0, limiteVisible.value))
 const hayMasPorCargar = computed(() => limiteVisible.value < listaActiva.value.length)
 
-/* ---------- Scroll infinito ---------- */
 const centinela = ref(null)
 let observador = null
 let cargandoLote = false
@@ -1072,17 +1204,57 @@ watch([busqueda, vista], () => {
   limiteVisible.value = tamanoLote
 })
 
-/* ---------- Detalle de factura ---------- */
 const turnoSeleccionado = ref(null)
+const resumenFactura = computed(() => turnoSeleccionado.value?.resumen_mujeres || null)
 
-// Historial de venta: tal como llegó del servidor
+const huboSobras = (r) => {
+  if (!r) return false
+  return (r.shows?.sobraron || 0) > 0 || (r.coronitas?.sobraron || 0) > 0 || (r.trago?.sobro || 0) > 0
+}
+
+const textoEstadoMujer = (p) => {
+  if (p?.pagada || p?.estado === 'pagado') return 'Pagada'
+  if (p?.estado === 'activo') return 'En turno'
+  return 'Cerrada'
+}
+
+const cargarResumenNoche = async (id) => {
+  if (!id) {
+    resumenNoche.value = null
+    return
+  }
+  const res = await axios.get(`${API_BASE_URL}/venta_1x1/resumen_mujeres/${id}`)
+  resumenNoche.value = res.data
+}
+
+const abrirMujeres = async () => {
+  mostrarMujeres.value = true
+  errorMujeres.value = ''
+  if (!turnoAbiertoId.value) {
+    errorMujeres.value = 'No hay turno abierto.'
+    return
+  }
+  cargandoMujeres.value = !resumenNoche.value
+  try {
+    await cargarResumenNoche(turnoAbiertoId.value)
+  } catch (e) {
+    if (!resumenNoche.value) errorMujeres.value = 'No se pudo cargar la información de las mujeres.'
+  } finally {
+    cargandoMujeres.value = false
+  }
+}
+
+const cerrarMujeres = () => {
+  mostrarMujeres.value = false
+}
+
 const ventasDetalle = computed(() => turnoSeleccionado.value?.ventas || [])
+const meseroReemplazoFactura = computed(() => meseroCualquiera(ventasDetalle.value))
 
 const ventasDetalleVisible = computed(() =>
   verTodosHistorialVentas.value ? ventasDetalle.value : ventasDetalle.value.slice(0, LIMITE_LISTA)
 )
 
-// Total vendido por producto, el más vendido primero
 const resumenDetalle = computed(() => {
   const mapa = new Map()
   for (const v of ventasDetalle.value) {
@@ -1117,18 +1289,18 @@ const maxDetalle = computed(() => resumenDetalle.value[0]?.cantidad || 1)
 const porcentajeDetalle = (item) =>
   Math.max(6, Math.round((item.cantidad / maxDetalle.value) * 100))
 
-/* Meseros de la factura */
-const ventasDetalleNorm = computed(() =>
-  ventasDetalle.value.map((v) => ({
+const ventasDetalleNorm = computed(() => {
+  const repuesto = meseroCualquiera(ventasDetalle.value)
+  return ventasDetalle.value.map((v) => ({
     id: v.id,
     nombre: v.nombre,
     imagen: v.imagen,
     cantidad: v.cantidad,
     subtotal: v.subtotal,
-    mesero: nombreMesero(v),
+    mesero: meseroParaVenta(v, repuesto),
     fecha: v.fecha
   }))
-)
+})
 
 const meserosDetalle = computed(() => agruparPorMesero(ventasDetalleNorm.value))
 
@@ -1154,8 +1326,7 @@ const gastosVisiblesDetalle = computed(() =>
   verTodosGastosDetalle.value ? gastosUnicos.value : gastosUnicos.value.slice(0, LIMITE_GASTOS)
 )
 
-/* ---------- Ventana emergente de mesero ---------- */
-const meseroModal = ref(null) // { origen: 'actual' | 'factura', nombre }
+const meseroModal = ref(null)
 const direccion = ref(1)
 const vistaMesero = ref('productos')
 const cuerpoMesero = ref(null)
@@ -1219,7 +1390,6 @@ const moverMesero = (paso) => {
   meseroModal.value = { ...meseroModal.value, nombre: l[i].nombre }
 }
 
-// Deslizar el dedo para cambiar de mesero
 let toqueX = null
 const tocarInicio = (e) => {
   toqueX = e.touches?.[0]?.clientX ?? null
@@ -1243,7 +1413,6 @@ watch(indiceMesero, () => {
   })
 })
 
-/* ---------- Datos del turno abierto ---------- */
 const cargarDatos = async () => {
   if (!barId.value) {
     primeraCarga.value = false
@@ -1254,8 +1423,10 @@ const cargarDatos = async () => {
     const res = await axios.get(`${API_BASE_URL}/venta_1x1/turno_abierto_bar/${barId.value}`)
     if (res.data.existe) {
       hayTurnoAbierto.value = true
+      turnoAbiertoId.value = res.data.turno_id || null
       fechaInicio.value = res.data.fecha_inicio ? new Date(res.data.fecha_inicio) : null
       gastosActuales.value = res.data.gastos || []
+      turnosMujeres.value = res.data.turnos_mujeres || []
       totalGastosActual.value = res.data.total_gastos || 0
       ventasRealizadas.value = (res.data.ventas || []).map((v) => ({
         id: v.id,
@@ -1266,10 +1437,18 @@ const cargarDatos = async () => {
         mesero: nombreMesero(v),
         fecha: v.fecha || v.fecha_venta || v.created_at || null
       }))
+      try {
+        await cargarResumenNoche(turnoAbiertoId.value)
+      } catch (err) {
+        resumenNoche.value = null
+      }
     } else {
       hayTurnoAbierto.value = false
+      turnoAbiertoId.value = null
+      resumenNoche.value = null
       fechaInicio.value = null
       gastosActuales.value = []
+      turnosMujeres.value = []
       totalGastosActual.value = 0
       ventasRealizadas.value = []
     }
@@ -1293,7 +1472,6 @@ const volver = () => {
   router.back()
 }
 
-/* ---------- Historial de facturas ---------- */
 const mostrarHistorial = ref(false)
 const cargandoHistorial = ref(false)
 const errorHistorial = ref(false)
@@ -1337,11 +1515,15 @@ const cerrarDetalle = () => {
   turnoSeleccionado.value = null
 }
 
-watch([mostrarHistorial, turnoSeleccionado, mostrarMesero], ([hist, det, mes]) => {
-  document.body.style.overflow = hist || det || mes ? 'hidden' : ''
+watch([mostrarHistorial, turnoSeleccionado, mostrarMesero, mostrarMujeres], ([hist, det, mes, muj]) => {
+  document.body.style.overflow = hist || det || mes || muj ? 'hidden' : ''
 })
 
 const alTeclear = (e) => {
+  if (mostrarMujeres.value) {
+    if (e.key === 'Escape') cerrarMujeres()
+    return
+  }
   if (mostrarMesero.value) {
     if (e.key === 'Escape') cerrarMesero()
     else if (e.key === 'ArrowRight') moverMesero(1)
@@ -1353,14 +1535,11 @@ const alTeclear = (e) => {
   else if (mostrarHistorial.value) cerrarHistorial()
 }
 
-/* ---------- Ciclo de vida ---------- */
 let temporizador = null
 
 onMounted(() => {
   cargarDatos()
-  // Trae el número de facturas en silencio para mostrarlo en el header
   if (barId.value) pedirTurnosCerrados().catch(() => {})
-  // Refresco automático cada 30 s (solo si la pestaña está visible)
   temporizador = setInterval(() => {
     if (!document.hidden && !mostrarHistorial.value && !turnoSeleccionado.value) cargarDatos()
   }, 30000)
@@ -3684,6 +3863,296 @@ onBeforeUnmount(() => {
     padding-bottom: 12px;
   }
 }
+
+.punto-sobra { background: var(--oro); box-shadow: 0 0 10px rgba(255, 201, 77, 0.6); }
+.punto-mujer { background: #c084fc; box-shadow: 0 0 10px rgba(192, 132, 252, 0.55); }
+
+.btn-mujeres-noche {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 16px;
+  padding: 12px 14px;
+  text-align: left;
+  background: linear-gradient(135deg, rgba(192, 132, 252, 0.18), rgba(91, 155, 255, 0.1));
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  border-radius: 16px;
+  color: var(--texto);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-mujeres-noche:active { transform: scale(0.985); }
+
+.btn-mujeres-ico {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(192, 132, 252, 0.2);
+  color: #e9d5ff;
+}
+
+.btn-mujeres-ico svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-mujeres-txt {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.btn-mujeres-txt strong { font-size: 0.95rem; }
+.btn-mujeres-txt small { color: var(--texto-suave); font-size: 0.75rem; line-height: 1.3; }
+
+.btn-mujeres-badge {
+  margin-left: auto;
+  min-width: 28px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #c084fc;
+  color: #1b1024;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bloque-sobras {
+  background: rgba(255, 201, 77, 0.06);
+  border-color: rgba(255, 201, 77, 0.35);
+}
+
+.mn-hero {
+  padding: 18px 16px 16px;
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(192, 132, 252, 0.28), transparent 55%),
+    linear-gradient(160deg, #2a2038 0%, #17141c 70%);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+}
+
+.mn-kicker {
+  display: block;
+  color: #e9d5ff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.mn-hero-valor {
+  display: block;
+  margin-top: 4px;
+  font-size: 2rem;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.mn-hero-valor .moneda { font-size: 1.1rem; margin-right: 2px; color: #e9d5ff; }
+
+.mn-nota {
+  margin: 8px 0 0;
+  color: var(--texto-suave);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.mn-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.mn-stats div {
+  padding: 10px 8px;
+  text-align: center;
+  border-radius: 14px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+}
+
+.mn-stats strong {
+  display: block;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-stats span {
+  color: var(--texto-suave);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.mn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mn-chip {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+}
+
+.mn-chip span,
+.mn-persona-nom small,
+.mn-rato {
+  display: block;
+  color: var(--texto-suave);
+  font-size: 0.72rem;
+}
+
+.mn-chip strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-chip-sobra {
+  background: rgba(255, 201, 77, 0.08);
+  border-color: rgba(255, 201, 77, 0.35);
+}
+
+.mn-chip-sobra strong { color: var(--oro); }
+
+.mn-cuenta,
+.mn-sobras,
+.mn-persona {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+}
+
+.mn-sobras { background: rgba(255, 201, 77, 0.05); border-color: rgba(255, 201, 77, 0.28); }
+
+.mn-linea {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  color: var(--texto-suave);
+  font-size: 0.86rem;
+}
+
+.mn-linea strong { color: var(--texto); font-variant-numeric: tabular-nums; }
+
+.mn-linea-total {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--borde);
+  color: var(--texto);
+  font-weight: 800;
+}
+
+.mn-seccion {
+  margin: 18px 2px 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--texto-suave);
+}
+
+.mn-lista { display: flex; flex-direction: column; gap: 10px; }
+
+.mn-persona { margin-top: 0; }
+
+.mn-persona-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mn-avatar {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(192, 132, 252, 0.18);
+  color: #e9d5ff;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.mn-persona-nom { min-width: 0; flex: 1; }
+.mn-persona-nom strong { display: block; font-size: 1rem; }
+
+.mn-pill {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+.mn-pill-ok { background: rgba(61, 220, 151, 0.16); color: var(--verde); }
+.mn-pill-trabaja { background: rgba(255, 181, 71, 0.16); color: var(--ambar); }
+
+.mn-persona-datos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.mn-persona-datos span {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--superficie-2);
+  color: var(--texto-suave);
+  font-size: 0.75rem;
+}
+
+.mn-persona-datos b {
+  color: var(--texto);
+  font-weight: 800;
+}
+
+.mn-rato {
+  margin: 8px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid rgba(192, 132, 252, 0.45);
+  line-height: 1.35;
+}
+
+.mn-persona-pie {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--borde);
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+}
+
+.mn-persona-pie strong {
+  color: var(--texto);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-total-fila strong { color: var(--oro); }
+
+.hoja-mujeres { border-top-color: #c084fc; }
 
 /* ---------- Accesibilidad: menos movimiento ---------- */
 @media (prefers-reduced-motion: reduce) {
