@@ -118,3 +118,21 @@ Base.metadata.create_all(bind=engine)
 print("¡Todas las tablas están listas! (incluyendo las nuevas de inventario)")
 create_tables_and_seed_data()
 atexit.register(lambda: scheduler.shutdown(wait=False))
+def asegurar_permiso_venta_1x1():
+    from sqlalchemy import inspect, text
+    try:
+        columnas = [c["name"] for c in inspect(engine).get_columns("administradores")]
+        if "permiso_venta_1x1" in columnas:
+            print("permiso_venta_1x1 ya existe")
+            return
+        if engine.dialect.name == "mysql":
+            sql = "ALTER TABLE administradores ADD COLUMN permiso_venta_1x1 TINYINT(1) NOT NULL DEFAULT 1"
+        else:
+            sql = "ALTER TABLE administradores ADD COLUMN permiso_venta_1x1 BOOLEAN NOT NULL DEFAULT 1"
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+        print("Columna permiso_venta_1x1 creada")
+    except Exception as e:
+        print("No se pudo crear permiso_venta_1x1:", e)
+
+asegurar_permiso_venta_1x1()

@@ -115,12 +115,12 @@ class Administrador(Base):
     permiso_agregar_inventario = Column(Boolean, default=True, nullable=False)  # 2. Agregar o sumar al inventario
     permiso_generar_facturas = Column(Boolean, default=True, nullable=False)  # 3. Generar facturas diarias
     permiso_agregar_personal_femenino = Column(Boolean, default=True, nullable=False)  # 4. Agregar personal femenino
+    permiso_venta_1x1 = Column(Boolean, default=True, nullable=False)
     bar = relationship("Bar", back_populates="administradores")
     
     # ✅ RELACIONES CON CASCADE - Eliminación en cascada
     tareas = relationship("Tarea", back_populates="administrador", cascade="all, delete-orphan")
     facturas = relationship("Factura", back_populates="administrador_rel", cascade="all, delete-orphan")
-
 
 # TAREA
 class Tarea(Base):
@@ -357,3 +357,82 @@ class Mesero(Base):
     fecha_creacion = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
 
     administrador = relationship("Administrador")
+
+
+class TurnoMujer(Base):
+    __tablename__ = "turnos_mujeres"
+
+    id = Column(Integer, primary_key=True, index=True)
+    mujer_id = Column(Integer, ForeignKey("mujeres.id"), nullable=False)
+    turno_venta_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    bar_id = Column(Integer, ForeignKey("bares.id"), nullable=False)
+    administrador_id = Column(Integer, ForeignKey("administradores.id"), nullable=False)
+    
+    hora_entrada = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
+    hora_salida = Column(DateTime(timezone=True), nullable=True)
+    valor_turno = Column(Float, default=0.0)
+    estado = Column(String(20), default="activo")  # activo / cerrado
+
+    mujer = relationship("Mujer")
+    turno_venta = relationship("TurnoVenta")
+
+
+class FichaShow(Base):
+    __tablename__ = "fichas_show"
+
+    id = Column(Integer, primary_key=True, index=True)
+    turno_venta_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    bar_id = Column(Integer, ForeignKey("bares.id"), nullable=False)
+    mujer_id = Column(Integer, ForeignKey("mujeres.id"), nullable=True)
+    valor = Column(Float, default=20000.0)
+    asignada = Column(Boolean, default=False)
+    hora_asignacion = Column(DateTime(timezone=True), nullable=True)
+
+    turno = relationship("TurnoVenta")
+    mujer = relationship("Mujer")
+
+
+class FichaCoronita(Base):
+    __tablename__ = "fichas_coronita"
+
+    id = Column(Integer, primary_key=True, index=True)
+    turno_venta_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    bar_id = Column(Integer, ForeignKey("bares.id"), nullable=False)
+    mujer_id = Column(Integer, ForeignKey("mujeres.id"), nullable=True)
+    valor = Column(Float, default=5000.0)
+    hora = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
+
+    turno = relationship("TurnoVenta")
+
+
+class FichaTrago(Base):
+    __tablename__ = "fichas_trago"
+
+    id = Column(Integer, primary_key=True, index=True)
+    turno_venta_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    bar_id = Column(Integer, ForeignKey("bares.id"), nullable=False)
+    mujer_id = Column(Integer, ForeignKey("mujeres.id"), nullable=True)
+    valor = Column(Float, default=0.0)
+    hora = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
+
+    turno = relationship("TurnoVenta")
+    mujer = relationship("Mujer")
+
+
+class Rato(Base):
+    __tablename__ = "ratos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    turno_venta_id = Column(Integer, ForeignKey("turnos_venta.id"), nullable=False)
+    turno_mujer_id = Column(Integer, ForeignKey("turnos_mujeres.id"), nullable=True)
+    bar_id = Column(Integer, ForeignKey("bares.id"), nullable=False)
+    mujer_id = Column(Integer, ForeignKey("mujeres.id"), nullable=False)
+    minutos = Column(Integer, nullable=False)
+    valor = Column(Float, nullable=False)
+    piezas = Column(Integer, nullable=False)
+    valor_piezas = Column(Float, nullable=False)
+    queda = Column(Float, nullable=False)
+    hora = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
+
+    turno = relationship("TurnoVenta")
+    mujer = relationship("Mujer")
