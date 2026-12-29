@@ -9,7 +9,9 @@ from app.websockets import manager
 import secrets
 from passlib.context import CryptContext
 from app.correo import enviar_email_tarea
-from app.send_email import send_email 
+from app.envio import send_email
+from app.reportes import armar_correo_cierre
+from fastapi import BackgroundTasks
 import smtplib
 from app.websockets import notify_bar
 from sqlite3 import IntegrityError
@@ -1451,34 +1453,6 @@ async def update_dueno_photo(  # ← async
         )
     
     return {"message": "Imagen de perfil actualizada exitosamente", "photoUrl": db_dueno.imagen}
-def send_email(to_email: str, subject: str, html_content: str):
-    """Envía un correo electrónico con contenido HTML."""
-    try:
-        email_user = os.getenv("EMAIL_USER")
-        email_pass = os.getenv("EMAIL_PASS")
-        email_host = os.getenv("EMAIL_HOST")
-        email_port = int(os.getenv("EMAIL_PORT"))
-
-        if not email_user or not email_pass:
-            print("Error: Las credenciales de correo no están configuradas en las variables de entorno.")
-            return
-
-        msg = MIMEMultipart()
-        msg['From'] = email_user
-        msg['To'] = to_email
-        msg['Subject'] = subject
-        msg.attach(MIMEText(html_content, 'html'))
-
-        with smtplib.SMTP(email_host, email_port) as server:
-            server.starttls()
-            server.login(email_user, email_pass)
-            server.sendmail(email_user, to_email, msg.as_string())
-        
-        print(f"Correo enviado exitosamente a {to_email}")
-        
-    except Exception as e:
-        print(f"Error al enviar el correo: {e}")
-
 @router.post("/dueno/{dueno_id}/verify-password")
 def verify_dueno_password(
     dueno_id: int,
@@ -1511,7 +1485,8 @@ async def delete_history_and_send_email_endpoint(bar_id: int, db: Session = Depe
     )
     
     html_content = schemas.generate_history_html(history_data_for_email)
-    send_email(to_email=dueno.correo, subject=f"Copia de seguridad del Historial de {bar.nombre}", html_content=html_content)
+    if not send_email(to_email=dueno.correo, subject=f"Copia de seguridad del Historial de {bar.nombre}", html_content=html_content):
+        raise HTTPException(status_code=502, detail="No se pudo enviar el correo. No se borró nada.")
 
     db.query(modelos.Historial).filter(modelos.Historial.bar_id == bar_id).delete(synchronize_session=False)
     db.commit()
@@ -1764,7 +1739,8 @@ def chequear_y_notificar_examenes_vencidos():
             </html>
             """
 
-            send_email(dueno.correo, subject, html)
+            if not send_email(dueno.correo, subject, html):
+                continue
             db.add(NotificacionExamenEnviada(
                 mujer_id=mujer.id,
                 fecha_vencimiento_notificada=mujer.fecha_examen
@@ -1778,121 +1754,6 @@ def chequear_y_notificar_examenes_vencidos():
     finally:
         db.close()
 
-def limpiar_facturas_y_productos_eliminados_mensual():
-    db: Session = next(get_db())
-    try:
-        bares = db.query(modelos.Bar).all()
-        
-        for bar in bares:
-            db.query(modelos.DetalleFactura).filter(
-                modelos.DetalleFactura.factura_id.in_(
-                    db.query(modelos.Factura.id).filter(modelos.Factura.bar_id == bar.id)
-                )
-            ).delete(synchronize_session=False)
-
-            db.query(modelos.Gasto).filter(
-                modelos.Gasto.factura_id.in_(
-                    db.query(modelos.Factura.id).filter(modelos.Factura.bar_id == bar.id)
-                )
-            ).delete(synchronize_session=False)
-
-            db.query(modelos.Factura).filter(modelos.Factura.bar_id == bar.id).delete(synchronize_session=False)
-
-            db.query(modelos.Producto).filter(
-                modelos.Producto.bar_id == bar.id,
-                modelos.Producto.estado == "eliminado"
-            ).delete(synchronize_session=False)
-
-            db.query(modelos.ProductoEliminado).filter(modelos.ProductoEliminado.bar_id == bar.id).delete(synchronize_session=False)
-
-            db.commit()
-            print(f"[{datetime.now(COLOMBIA_TZ)}] Limpieza mensual automática completada → {bar.nombre} (ID: {bar.id})")  # ← CORREGIDO
-
-    except Exception as e:
-        db.rollback()
-        print(f"ERROR en limpieza mensual automática: {e}")
-    finally:
-        db.close()
-
-def limpiar_tareas_completadas_mensual():
-    db: Session = next(get_db())
-    try:
-        tareas_completadas = db.query(modelos.Tarea).options(
-            joinedload(modelos.Tarea.administrador)
-            .joinedload(modelos.Administrador.bar)
-            .joinedload(modelos.Bar.dueno)
-        ).filter(
-            modelos.Tarea.estado == "completada"
-        ).all()
-
-        if not tareas_completadas:
-            print(f"[{datetime.now(COLOMBIA_TZ)}] No hay tareas completadas. Nada que enviar ni borrar.")  # ← CORREGIDO
-            return
-
-        print(f"[{datetime.now(COLOMBIA_TZ)}] ¡{len(tareas_completadas)} tareas completadas encontradas! Preparando correos...")  # ← CORREGIDO
-
-        from collections import defaultdict
-        tareas_por_bar = defaultdict(list)
-        for tarea in tareas_completadas:
-            if tarea.administrador and tarea.administrador.bar:
-                tareas_por_bar[tarea.administrador.bar].append(tarea)
-
-        for bar, tareas_del_bar in tareas_por_bar.items():
-            dueno = bar.dueno
-            if not dueno or not dueno.correo:
-                print(f"Bar {bar.nombre}: dueño sin correo → no se envía resumen")
-                continue
-
-            tareas_por_admin = defaultdict(list)
-            for tarea in tareas_del_bar:
-                tareas_por_admin[tarea.administrador].append(tarea)
-
-            admins_data = []
-            for admin, tareas_admin in tareas_por_admin.items():
-                if not admin:
-                    continue
-
-                data_admin = schemas.TareasEmailData(
-                    bar_nombre=bar.nombre,
-                    administrador_nombre=admin.nombre,
-                    mes_anterior="Mes Anterior",
-                    tareas=[schemas.TareaCompletadaItem.from_orm(t) for t in tareas_admin]
-                )
-                admins_data.append(data_admin)
-
-                if admin.correo:
-                    html = schemas.generate_tareas_admin_html(data_admin)
-                    send_email(
-                        to_email=admin.correo,
-                        subject=f"✅ Tus tareas completadas - {bar.nombre}",
-                        html_content=html
-                    )
-                    print(f"Correo enviado a → {admin.nombre} ({admin.correo})")
-
-            resumen = schemas.ResumenDuenoData(
-                bar_nombre=bar.nombre,
-                mes_anterior="Resumen Mensual",
-                administradores=admins_data
-            )
-            html_dueno = schemas.generate_resumen_dueno_html(resumen)
-            send_email(
-                to_email=dueno.correo,
-                subject=f"Resumen de tareas completadas - {bar.nombre}",
-                html_content=html_dueno
-            )
-            print(f"Resumen enviado al dueño → {dueno.nombre} ({dueno.correo}) - {len(tareas_del_bar)} tareas")
-
-        borradas = db.query(modelos.Tarea).filter(modelos.Tarea.estado == "completada").delete()
-        db.commit()
-        print(f"[{datetime.now(COLOMBIA_TZ)}] ¡ÉXITO TOTAL! {borradas} tareas completadas eliminadas permanentemente.")  # ← CORREGIDO
-
-    except Exception as e:
-        db.rollback()
-        print(f"ERROR GRAVE: {e}")
-        import traceback
-        traceback.print_exc()
-    finally:
-        db.close()
 @router.post("/inventario/guardar-con-factura")
 async def guardar_inventario_con_factura(
     request: Request,
@@ -2394,202 +2255,6 @@ async def descargar_factura(
     # Redirigimos directamente a Cloudinary (más rápido y sin cargar tu servidor)
     return RedirectResponse(url=factura.observaciones)
 # === FUNCIÓN DE RESPALDO MENSUAL ===
-def backup_y_limpiar_facturas_inventario_mensual():
-    from datetime import datetime, timezone
-    from app.vistas import send_email
-
-    db: Session = next(get_db())
-    try:
-        print("INICIANDO RESPALDO DEFINITIVO - CONTROL AS")
-
-        def formato_tiempo_relativo(fecha, hora):
-            if not fecha:
-                return "Fecha no disponible"
-            
-            if isinstance(hora, datetime):
-                fecha_hora = hora
-            elif isinstance(hora, type(hora)) and hasattr(hora, 'hour'):
-                fecha_hora = datetime.combine(fecha, hora)
-            else:
-                fecha_hora = fecha if isinstance(fecha, datetime) else datetime.combine(fecha, datetime.min.time())
-            
-            meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
-                    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-            return f"{fecha_hora.day} de {meses[fecha_hora.month-1]} de {fecha_hora.year}"
-
-        bares = db.query(modelos.Bar).all()
-
-        for bar in bares:
-            if not bar.dueno or not bar.dueno.correo:
-                continue
-
-            facturas = db.query(modelos.FacturaInventario).filter(
-                modelos.FacturaInventario.bar_id == bar.id
-            ).order_by(modelos.FacturaInventario.fecha.desc(), modelos.FacturaInventario.hora.desc()).all()
-
-            if not facturas:
-                continue
-
-            print(f"{bar.nombre} → {len(facturas)} movimientos encontrados")
-
-            movimientos_html = ""
-            total_movimientos = 0
-
-            for factura in facturas:
-                detalles = db.query(modelos.DetalleFacturaInventario).filter(
-                    modelos.DetalleFacturaInventario.factura_inventario_id == factura.id
-                ).all()
-
-                total_movimientos += len(detalles)
-
-                usuario = "Dueño del local"
-                if factura.administrador_id:
-                    admin = db.query(modelos.Administrador).get(factura.administrador_id)
-                    usuario = admin.nombre if admin else "Administrador"
-                elif factura.dueno_id:
-                    usuario = bar.dueno.nombre
-
-                tiempo = formato_tiempo_relativo(factura.fecha, factura.hora)
-
-                filas_productos = ""
-                for det in detalles:
-                    tipo = "Nuevo Producto" if det.es_nuevo_producto else "Aumento de Stock"
-                    icono = "🆕" if det.es_nuevo_producto else "📈"
-                    color_badge = "#ec4899" if det.es_nuevo_producto else "#3b82f6"
-                    precio = f"${det.precio_unitario:,.0f}".replace(",", ".") if det.precio_unitario else "—"
-                    
-                    filas_productos += f"""
-                    <tr style="border-bottom: 1px solid #f3f4f6;">
-                        <td style="padding: 16px;">
-                            <div style="display: inline-block; background: {color_badge}; color: white; padding: 5px 12px; border-radius: 16px; font-size: 0.8em; font-weight: 600;">
-                                {icono} {tipo}
-                            </div>
-                        </td>
-                        <td style="padding: 16px; font-size: 1em; font-weight: 600; color: #1f2937;">{det.nombre_producto}</td>
-                        <td style="padding: 16px; text-align: center;">
-                            <span style="background: #fce7f3; color: #ec4899; padding: 6px 14px; border-radius: 10px; font-weight: 700; font-size: 1em;">
-                                {det.cantidad}
-                            </span>
-                        </td>
-                        <td style="padding: 16px; text-align: right; font-size: 1em; font-weight: 700; color: #059669;">{precio}</td>
-                    </tr>
-                    """
-
-                movimientos_html += f"""
-                <div style="margin: 20px 0; background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.08); border: 1px solid #f3f4f6;">
-                    <div style="background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%); padding: 12px 20px; border-bottom: 2px solid #e5e7eb;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="color: #6b7280; font-size: 0.85em; font-weight: 600;">
-                                📋 ID Factura: <span style="color: #1f2937; font-weight: 700;">#{factura.id}</span>
-                            </span>
-                            <span style="color: #6b7280; font-size: 0.85em; font-weight: 600;">
-                                🏪 Bar ID: <span style="color: #1f2937; font-weight: 700;">#{bar.id}</span>
-                            </span>
-                        </div>
-                    </div>
-                    <div style="background: linear-gradient(135deg, #1f2937 0%, #111827 100%); padding: 20px 24px;">
-                        <div style="display: inline-block; background: rgba(236,72,152,0.2); border: 2px solid #ec4899; padding: 4px 12px; border-radius: 16px; margin-bottom: 8px;">
-                            <span style="color: #ec4899; font-size: 0.75em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Registrado por</span>
-                        </div>
-                        <h3 style="margin: 0; font-size: 1.3em; color: white; font-weight: 700;">{usuario}</h3>
-                        <p style="margin: 8px 0 0; color: #9ca3af; font-size: 0.9em; font-weight: 500;">
-                            📅 {tiempo}
-                        </p>
-                    </div>
-                    <div style="padding: 0;">
-                        <table style="width: 100%; border-collapse: collapse;">
-                            <thead>
-                                <tr style="background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%); border-bottom: 2px solid #e5e7eb;">
-                                    <th style="padding: 14px 16px; text-align: left; font-size: 0.85em; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px;">Tipo</th>
-                                    <th style="padding: 14px 16px; text-align: left; font-size: 0.85em; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px;">Producto</th>
-                                    <th style="padding: 14px 16px; text-align: center; font-size: 0.85em; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px;">Cantidad</th>
-                                    <th style="padding: 14px 16px; text-align: right; font-size: 0.85em; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px;">Precio</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filas_productos}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                """
-
-            html = f"""
-            <!DOCTYPE html>
-            <html lang="es">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>CONTROL AS - Respaldo de Inventario</title>
-            </head>
-            <body style="margin: 0; padding: 0; background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
-                <div style="max-width: 800px; margin: 30px auto; background: white; border-radius: 20px; overflow: hidden; box-shadow: 0 15px 50px rgba(0,0,0,0.12);">
-                    <div style="background: linear-gradient(135deg, #111827 0%, #1f2937 100%); padding: 30px 24px; text-align: center;">
-                        <div style="background: white; width: 60px; height: 60px; margin: 0 auto 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.8em; box-shadow: 0 6px 20px rgba(0,0,0,0.2);">
-                            📊
-                        </div>
-                        <h1 style="margin: 0; font-size: 1.8em; color: white; font-weight: 800;">CONTROL AS</h1>
-                        <p style="margin: 10px 0 0; font-size: 0.95em; color: #9ca3af; font-weight: 500;">Respaldo Mensual de Inventario</p>
-                        <div style="margin-top: 20px; background: rgba(255,255,255,0.1); padding: 16px 24px; border-radius: 12px; border: 2px solid rgba(236,72,152,0.3);">
-                            <div style="color: #ec4899; font-size: 0.85em; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px;">
-                                🏪 Establecimiento
-                            </div>
-                            <div style="color: white; font-size: 1.5em; font-weight: 800; margin-bottom: 8px;">
-                                {bar.nombre}
-                            </div>
-                            <div style="color: #9ca3af; font-size: 0.9em; font-weight: 600;">
-                                ID del Bar: <span style="color: #ec4899; font-weight: 700;">#{bar.id}</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div style="padding: 30px 24px;">
-                        <h2 style="margin: 0 0 20px; font-size: 1.3em; color: #111827; font-weight: 700;">Movimientos de tus Administradores</h2>
-                        {movimientos_html}
-                    </div>
-                    <div style="background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%); padding: 30px; text-align: center; border-top: 2px solid #e5e7eb;">
-                        <div style="display: inline-block; background: #10b981; color: white; padding: 10px 24px; border-radius: 25px; font-weight: 700; font-size: 1em; margin-bottom: 16px;">
-                            ✓ Respaldo Completado
-                        </div>
-                        <p style="margin: 0; color: #6b7280; font-size: 0.95em; line-height: 1.6;">
-                            Toda la información ha sido respaldada con éxito y eliminada de la base de datos.<br>
-                            <strong>Tu sistema ahora está optimizado y funcionando al máximo rendimiento.</strong>
-                        </p>
-                    </div>
-                    <div style="background: #111827; padding: 24px; text-align: center;">
-                        <p style="margin: 0; color: #9ca3af; font-size: 0.9em;">
-                            <strong style="color: white;">CONTROL AS</strong> • Sistema de Gestión Premium<br>
-                            {datetime.now(COLOMBIA_TZ).strftime('%d de %B de %Y • %H:%M')}  # ← CORREGIDO
-                        </p>
-                    </div>
-                </div>
-            </body>
-            </html>
-            """
-
-            send_email(
-                to_email=bar.dueno.correo,
-                subject=f"📊 CONTROL AS - Respaldo Completo: {bar.nombre} (ID #{bar.id}) • {total_movimientos} movimientos",
-                html_content=html
-            )
-
-            # BORRAR TODO
-            for factura in facturas:
-                db.query(modelos.DetalleFacturaInventario).filter(
-                    modelos.DetalleFacturaInventario.factura_inventario_id == factura.id
-                ).delete()
-                db.delete(factura)
-            db.commit()
-
-            print(f"✅ ÉXITO TOTAL → {bar.nombre} (ID #{bar.id}) ({total_movimientos} movimientos respaldados)")
-
-    except Exception as e:
-        db.rollback()
-        print(f"❌ ERROR: {e}")
-        import traceback
-        traceback.print_exc()
-    finally:
-        db.close()
-
 @router.post("/gestor_principal/forgot-password")
 def gestor_forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depends(get_db)):
     """
@@ -3188,7 +2853,7 @@ def registrar_venta(payload: dict, db: Session = Depends(get_db)):
         "agua": respuesta_agua
     }
 @router.post("/venta_1x1/cerrar_turno")
-def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
+def cerrar_turno(payload: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     turno = db.query(modelos.TurnoVenta).filter(modelos.TurnoVenta.id == payload["turno_id"]).first()
     if not turno:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
@@ -3242,6 +2907,7 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
     gastos_actuales = db.query(modelos.GastoTurno).filter(
         modelos.GastoTurno.turno_id == turno.id
     ).all()
+    sin_usar = [((x.concepto or "").strip().lower(), float(x.precio or 0)) for x in gastos_actuales]
     for g in payload.get("gastos", []):
         concepto = (g.get("concepto") or "").strip()
         if concepto.lower() in ("agua", "menaje"):
@@ -3272,6 +2938,10 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
                 existente.precio = g["precio"]
                 existente.concepto = "Shows" if bajo == "shows" else concepto
                 continue
+        clave = (concepto.lower(), float(g["precio"] or 0))
+        if clave in sin_usar:
+            sin_usar.remove(clave)
+            continue
         db.add(modelos.GastoTurno(
             turno_id=turno.id,
             concepto=concepto,
@@ -3279,6 +2949,15 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
         ))
 
     db.commit()
+
+    # Correo al dueño (en segundo plano; si falla, el cierre ya quedó guardado)
+    try:
+        correo = armar_correo_cierre(db, turno, ids, resumen)
+        if correo:
+            background_tasks.add_task(send_email, **correo)
+    except Exception as e:
+        print(f"❌ No se pudo armar el correo del cierre {turno.id}: {e}")
+
     return {"ok": True, "mensaje": "Noche cerrada. Las mujeres quedan libres para el próximo turno.", "resumen": resumen}
 # ====================== VENTA 1x1 - MULTI DISPOSITIVO ======================
 

@@ -13,3 +13,5 @@ frond/.env.*
 .DS_Store
 Thumbs.db
 *.log
+
+bar_backend/app/correo.env

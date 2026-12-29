@@ -3,3 +3,11 @@ uvicorn
 sqlalchemy
 pydantic
 mysql-connector-python
+apscheduler
+python-dotenv
+python-dateutil
+pytz
+passlib
+bcrypt==4.0.1
+python-multipart
+cloudinary

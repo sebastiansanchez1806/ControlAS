@@ -36,13 +36,6 @@ print(f"🔍 EMAIL_PASS cargado: {'✅ Sí' if EMAIL_PASS else '❌ No'}")
 print(f"🔍 EMAIL_HOST: {EMAIL_HOST}")
 print(f"🔍 EMAIL_PORT: {EMAIL_PORT}")
 
-if not EMAIL_USER or not EMAIL_PASS:
-    print("⚠️ Usando credenciales directas como fallback")
-    EMAIL_USER = "migracionessenacba@gmail.com"
-    EMAIL_PASS = "ovng wffn yjok ajuf"
-    EMAIL_HOST = "smtp.gmail.com"
-    EMAIL_PORT = 587
-
 # --- Función Corregida para Responsividad ---
 
 def generar_html_tarea(admin_nombre: str, descripcion: str, fecha: str, bar_nombre: str = None, dueno_nombre: str = None) -> str:
