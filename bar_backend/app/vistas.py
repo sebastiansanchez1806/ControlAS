@@ -2969,40 +2969,73 @@ def turnos_mujeres_de(db, turno_id, solo_activos=True):
     if solo_activos:
         consulta = consulta.filter(modelos.TurnoMujer.estado == "activo")
     return consulta.order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
+def _momento(valor):
+    if valor is None:
+        return None
+    if valor.tzinfo is None:
+        return COLOMBIA_TZ.localize(valor)
+    return valor.astimezone(COLOMBIA_TZ)
 
+
+def _cerrar_turnos_viejos(db, bar_id, horas=18):
+    """Cierra turnos que se quedaron abiertos de otra noche. No borra sus ventas."""
+    ahora = datetime.now(COLOMBIA_TZ)
+    limite = ahora - timedelta(hours=horas)
+    abiertos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.estado == "abierto",
+    ).all()
+    cerro = False
+    for turno in abiertos:
+        inicio = _momento(turno.fecha_inicio)
+        if inicio is not None and inicio < limite:
+            turno.estado = "cerrado"
+            turno.fecha_fin = ahora
+            if turno.total_neto is None:
+                turno.total_neto = (turno.total_ingresos or 0) - (turno.total_gastos or 0)
+            cerro = True
+    if cerro:
+        db.commit()
+    return cerro
 
 def sincronizar_gasto_turnos_mujeres(db, turno):
-    """Deja un solo gasto 'Turnos' con activas y pagadas. Si la suma es 0, lo quita."""
+    """Suma las mujeres de todos los turnos abiertos del bar y deja un solo gasto Turnos en el más reciente."""
+    abiertos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == turno.bar_id,
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoVenta.id.desc()).all()
+    if not abiertos:
+        abiertos = [turno]
+    destino = abiertos[0]
+    ids = [item.id for item in abiertos]
     todos = db.query(modelos.TurnoMujer).filter(
-        modelos.TurnoMujer.turno_venta_id == turno.id,
-        modelos.TurnoMujer.estado.in_(["activo", "pagado"])
+        modelos.TurnoMujer.turno_venta_id.in_(ids),
+        modelos.TurnoMujer.estado.in_(["activo", "pagado"]),
     ).all()
-    total = float(sum((t.valor_turno or 0) for t in todos))
+    total = float(sum((m.valor_turno or 0) for m in todos))
     gastos = db.query(modelos.GastoTurno).filter(
-        modelos.GastoTurno.turno_id == turno.id
+        modelos.GastoTurno.turno_id.in_(ids)
     ).all()
-    gasto = next((g for g in gastos if _es_concepto_turnos(g.concepto)), None)
-    anterior = float(gasto.precio or 0) if gasto else 0.0
-
+    por_turno = {item.id: item for item in abiertos}
+    for gasto in [g for g in gastos if _es_concepto_turnos(g.concepto)]:
+        dueno = por_turno.get(gasto.turno_id)
+        if dueno is not None:
+            dueno.total_gastos = max(0, (dueno.total_gastos or 0) - float(gasto.precio or 0))
+        db.delete(gasto)
+    db.flush()
     if total <= 0:
-        if gasto:
-            db.delete(gasto)
-            turno.total_gastos = max(0, (turno.total_gastos or 0) - anterior)
         db.commit()
         return None
-
-    if not gasto:
-        gasto = modelos.GastoTurno(turno_id=turno.id, concepto="Turnos", precio=total)
-        db.add(gasto)
-    else:
-        gasto.concepto = "Turnos"
-        gasto.precio = total
-    turno.total_gastos = (turno.total_gastos or 0) - anterior + total
+    gasto = modelos.GastoTurno(turno_id=destino.id, concepto="Turnos", precio=total)
+    db.add(gasto)
+    destino.total_gastos = (destino.total_gastos or 0) + total
     db.commit()
     db.refresh(gasto)
     return gasto
+
 @router.post("/venta_1x1/iniciar_turno")
 def iniciar_turno(payload: dict, db: Session = Depends(get_db)):
+    _cerrar_turnos_viejos(db, payload["bar_id"])
     existente = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == payload["bar_id"],
         modelos.TurnoVenta.administrador_id == payload["administrador_id"],
@@ -3166,6 +3199,11 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
     if turno.estado != "abierto":
         raise HTTPException(status_code=400, detail="Ese turno ya está cerrado")
 
+    _cerrar_turnos_viejos(db, turno.bar_id)
+    db.refresh(turno)
+    if turno.estado != "abierto":
+        return {"ok": True, "mensaje": "Ese turno era de otra noche y ya quedó cerrado"}
+
     ids = _ids_turnos_abiertos(db, turno.id)
     mujeres_activas = db.query(modelos.TurnoMujer).options(
         joinedload(modelos.TurnoMujer.mujer)
@@ -3185,7 +3223,19 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
 
     resumen = resumen_mujeres_de(db, turno.id, noche_completa=True)
 
-    turno.fecha_fin = datetime.now(COLOMBIA_TZ)
+    ahora = datetime.now(COLOMBIA_TZ)
+    otros = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == turno.bar_id,
+        modelos.TurnoVenta.estado == "abierto",
+        modelos.TurnoVenta.id != turno.id,
+    ).all()
+    for otro in otros:
+        otro.estado = "cerrado"
+        otro.fecha_fin = ahora
+        if otro.total_neto is None:
+            otro.total_neto = (otro.total_ingresos or 0) - (otro.total_gastos or 0)
+
+    turno.fecha_fin = ahora
     turno.total_ingresos = payload["total_ingresos"]
     turno.total_efectivo = payload["total_efectivo"]
     turno.total_transferencia = payload["total_transferencia"]
@@ -3233,7 +3283,7 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
         ))
 
     db.commit()
-    return {"ok": True, "mensaje": "Turno cerrado correctamente", "resumen": resumen}
+    return {"ok": True, "mensaje": "Noche cerrada. Las mujeres quedan libres para el próximo turno.", "resumen": resumen}
 # ====================== VENTA 1x1 - MULTI DISPOSITIVO ======================
 
 @router.get("/venta_1x1/ping")
@@ -3242,6 +3292,7 @@ def ping_venta_1x1():
 
 @router.get("/venta_1x1/turno_abierto/{bar_id}/{administrador_id}")
 def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depends(get_db)):
+    _cerrar_turnos_viejos(db, bar_id)
     turno = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == bar_id,
         modelos.TurnoVenta.administrador_id == administrador_id,
@@ -3317,6 +3368,7 @@ def agregar_gasto_turno(payload: dict, db: Session = Depends(get_db)):
     return {"ok": True, "id": gasto.id}
 @router.get("/venta_1x1/turno_abierto_bar/{bar_id}")
 def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
+    _cerrar_turnos_viejos(db, bar_id)
     turno = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == bar_id,
         modelos.TurnoVenta.estado == "abierto"
@@ -3324,14 +3376,33 @@ def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
 
     if not turno:
         return {"existe": False}
+    _repartir_piezas_ratos(db, bar_id)
     sincronizar_gasto_turnos_mujeres(db, turno)
     sincronizar_gasto_shows(db, turno)
     sincronizar_gasto_coronitas(db, turno)
     sincronizar_gasto_trago(db, turno)
     db.expire(turno)
     db.refresh(turno)
+
+    ids = _ids_turnos_abiertos(db, turno.id)
+    ventas_noche = db.query(modelos.VentaDetalle).filter(
+        modelos.VentaDetalle.turno_id.in_(ids)
+    ).order_by(modelos.VentaDetalle.id.asc()).all()
+    gastos_noche = db.query(modelos.GastoTurno).filter(
+        modelos.GastoTurno.turno_id.in_(ids)
+    ).all()
+    mujeres_noche = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).filter(
+        modelos.TurnoMujer.turno_venta_id.in_(ids),
+        modelos.TurnoMujer.estado == "activo",
+    ).order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
+    abiertos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.id.in_(ids)
+    ).all()
+
     ventas_con_imagen = []
-    for v in turno.ventas:
+    for v in ventas_noche:
         producto = db.query(modelos.Producto).filter(modelos.Producto.id == v.producto_id).first()
         ventas_con_imagen.append({
             "id": v.id,
@@ -3352,18 +3423,16 @@ def obtener_turno_abierto_bar(bar_id: int, db: Session = Depends(get_db)):
         "turno_id": turno.id,
         "administrador_id": turno.administrador_id,
         "fecha_inicio": turno.fecha_inicio.isoformat() if turno.fecha_inicio else None,
-        "total_efectivo": turno.total_efectivo or 0,
-        "total_transferencia": turno.total_transferencia or 0,
-        "total_ingresos": turno.total_ingresos or 0,
-        "total_gastos": turno.total_gastos or 0,
+        "total_efectivo": sum((item.total_efectivo or 0) for item in abiertos),
+        "total_transferencia": sum((item.total_transferencia or 0) for item in abiertos),
+        "total_ingresos": sum((item.total_ingresos or 0) for item in abiertos),
+        "total_gastos": sum((item.total_gastos or 0) for item in abiertos),
         "ventas": ventas_con_imagen,
         "gastos": [
             {"id": g.id, "concepto": g.concepto, "precio": g.precio}
-            for g in turno.gastos
+            for g in gastos_noche
         ],
-        "turnos_mujeres": _serializar_turnos_mujeres(
-            turnos_mujeres_de(db, turno.id, solo_activos=True)
-        )
+        "turnos_mujeres": _serializar_turnos_mujeres(mujeres_noche)
     }
 @router.get("/venta_1x1/turnos_cerrados/{bar_id}")
 def obtener_turnos_cerrados(bar_id: int, db: Session = Depends(get_db)):
@@ -3489,6 +3558,8 @@ def crear_turno_mujer(payload: dict, db: Session = Depends(get_db)):
     if not mujer_id or not bar_id or not administrador_id:
         raise HTTPException(status_code=400, detail="Faltan datos obligatorios")
 
+    _cerrar_turnos_viejos(db, bar_id)
+
     mujer = db.query(modelos.Mujer).filter(modelos.Mujer.id == mujer_id).first()
     if not mujer:
         raise HTTPException(status_code=404, detail="Mujer no encontrada")
@@ -3542,17 +3613,17 @@ def crear_turno_mujer(payload: dict, db: Session = Depends(get_db)):
             turnos_mujeres_de(db, turno_venta.id, solo_activos=True)
         )
     }
-
 @router.get("/turnos_mujeres/activos/{bar_id}")
 def obtener_turnos_mujeres_activos(bar_id: int, db: Session = Depends(get_db)):
+    _cerrar_turnos_viejos(db, bar_id)
     turnos = db.query(modelos.TurnoMujer).options(
         joinedload(modelos.TurnoMujer.mujer)
-    ).filter(
+    ).join(modelos.TurnoVenta).filter(
         modelos.TurnoMujer.bar_id == bar_id,
-        modelos.TurnoMujer.estado == "activo"
+        modelos.TurnoMujer.estado == "activo",
+        modelos.TurnoVenta.estado == "abierto",
     ).order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
     return _serializar_turnos_mujeres(turnos)
-
 
 @router.post("/turnos_mujeres/barrar/{turno_mujer_id}")
 def barrar_turno_mujer(turno_mujer_id: int, db: Session = Depends(get_db)):
@@ -3583,6 +3654,7 @@ def barrar_turno_mujer(turno_mujer_id: int, db: Session = Depends(get_db)):
     }
 @router.get("/turnos_mujeres/pagadas/{bar_id}")
 def obtener_turnos_mujeres_pagadas(bar_id: int, db: Session = Depends(get_db)):
+    _cerrar_turnos_viejos(db, bar_id)
     turnos = db.query(modelos.TurnoMujer).options(
         joinedload(modelos.TurnoMujer.mujer)
     ).join(modelos.TurnoVenta).filter(
@@ -4151,7 +4223,96 @@ def obtener_ratos_turno(turno_venta_id: int, db: Session = Depends(get_db)):
         acum["total"] += item["queda"]
         acum["items"].append(item)
     return {"ratos": ratos, "por_mujer": list(por_mujer.values())}
+def _cerca(a, b):
+    try:
+        if a is None or b is None:
+            return False
+        aa, bb = _momento(a), _momento(b)
+        return abs((aa - bb).total_seconds()) <= 120
+    except Exception:
+        return False
 
+
+def _meseros_de_la_noche(db, turnos):
+    admin_ids = [item.administrador_id for item in turnos if item.administrador_id]
+    if not admin_ids:
+        return []
+    return db.query(modelos.Mesero).filter(
+        modelos.Mesero.administrador_id.in_(admin_ids),
+        modelos.Mesero.activo == True,
+    ).order_by(modelos.Mesero.nombre.asc(), modelos.Mesero.id.asc()).all()
+
+
+def _repartir_piezas_ratos(db, bar_id):
+    """Reparte las piezas de los ratos entre los meseros. No toca la pieza vendida a mano."""
+    turnos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoVenta.id.desc()).all()
+    if not turnos:
+        return
+    destino = turnos[0]
+    ids = [item.id for item in turnos]
+    pieza = _producto_pieza(db, bar_id)
+    if not pieza:
+        return
+    ratos = db.query(modelos.Rato).filter(
+        modelos.Rato.turno_venta_id.in_(ids)
+    ).order_by(modelos.Rato.id.asc()).all()
+    meseros = _meseros_de_la_noche(db, turnos)
+    ventas = db.query(modelos.VentaDetalle).filter(
+        modelos.VentaDetalle.turno_id.in_(ids),
+        modelos.VentaDetalle.producto_id == pieza.id,
+    ).all()
+
+    def quitar(venta):
+        dueno = next((item for item in turnos if item.id == venta.turno_id), None)
+        if dueno is not None and (venta.metodo_pago or "") == "efectivo":
+            dueno.total_efectivo = max(0, (dueno.total_efectivo or 0) - float(venta.subtotal or 0))
+            dueno.total_ingresos = (dueno.total_efectivo or 0) + (dueno.total_transferencia or 0)
+        db.delete(venta)
+
+    for venta in list(ventas):
+        if (getattr(venta, "origen", None) or "") == "rato":
+            quitar(venta)
+            continue
+        for rato in ratos:
+            if int(venta.cantidad or 0) == int(rato.piezas or 0) and _cerca(venta.fecha, rato.hora):
+                quitar(venta)
+                break
+    db.flush()
+
+    por_mesero = {}
+    turno_mesero = 0
+    for rato in ratos:
+        for _ in range(int(rato.piezas or 0)):
+            mesero = meseros[turno_mesero % len(meseros)] if meseros else None
+            turno_mesero += 1
+            llave = mesero.id if mesero else 0
+            fila = por_mesero.setdefault(llave, {"mesero": mesero, "cantidad": 0})
+            fila["cantidad"] += 1
+
+    for fila in por_mesero.values():
+        cant = fila["cantidad"]
+        if cant <= 0:
+            continue
+        mesero = fila["mesero"]
+        subtotal = cant * VALOR_PIEZA
+        db.add(modelos.VentaDetalle(
+            turno_id=destino.id,
+            producto_id=pieza.id,
+            nombre_producto=pieza.nombre,
+            precio_unitario=VALOR_PIEZA,
+            cantidad=cant,
+            subtotal=subtotal,
+            metodo_pago="efectivo",
+            mesero_id=mesero.id if mesero else None,
+            mesero_nombre=mesero.nombre if mesero else None,
+            origen="rato",
+        ))
+        destino.total_efectivo = (destino.total_efectivo or 0) + subtotal
+        destino.total_ingresos = (destino.total_efectivo or 0) + (destino.total_transferencia or 0)
+    db.commit()
 @router.post("/ratos/crear")
 def crear_rato(payload: dict, db: Session = Depends(get_db)):
     turno_id = payload.get("turno_venta_id")
@@ -4186,27 +4347,6 @@ def crear_rato(payload: dict, db: Session = Depends(get_db)):
         )
 
     pieza.cantidad = (pieza.cantidad or 0) - piezas
-    mesero = None
-    if turno.administrador_id:
-        mesero = db.query(modelos.Mesero).filter(
-            modelos.Mesero.administrador_id == turno.administrador_id,
-            modelos.Mesero.activo == True,
-        ).order_by(modelos.Mesero.id.asc()).first()
-    venta = modelos.VentaDetalle(
-        turno_id=turno.id,
-        producto_id=pieza.id,
-        nombre_producto=pieza.nombre,
-        precio_unitario=VALOR_PIEZA,
-        cantidad=piezas,
-        subtotal=descuento,
-        metodo_pago="efectivo",
-        mesero_id=mesero.id if mesero else None,
-        mesero_nombre=mesero.nombre if mesero else None,
-    )
-    db.add(venta)
-    turno.total_efectivo = (turno.total_efectivo or 0) + descuento
-    turno.total_ingresos = (turno.total_efectivo or 0) + (turno.total_transferencia or 0)
-
     rato = modelos.Rato(
         turno_venta_id=turno.id,
         turno_mujer_id=payload.get("turno_mujer_id"),
@@ -4219,11 +4359,10 @@ def crear_rato(payload: dict, db: Session = Depends(get_db)):
         queda=valor - descuento,
     )
     db.add(rato)
-    db.commit()
+    db.flush()
+    _repartir_piezas_ratos(db, bar_id)
     db.refresh(rato)
     return {"ok": True, "rato": _serializar_rato(rato), "stock_pieza": pieza.cantidad}
-
-
 def _es_gasto_de_mujer(concepto):
     bajo = (concepto or "").strip().lower()
     return (

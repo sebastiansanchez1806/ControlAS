@@ -162,6 +162,7 @@
           <label>Fichas de trago. Hay $ {{ Number(tragoDisponible).toLocaleString('es-CO') }} disponibles.</label>
           <input :value="conPuntos(valorTrago)" @input="valorTrago = leerCifra($event)" type="text" inputmode="numeric" placeholder="Ejemplo: 40.000" />
           <button type="button" class="btn ghost" @click="valorTrago = Number(tragoDisponible)">Usar todo lo disponible</button>
+          <button type="button" class="btn ghost" @click="sinTrago">No ficha trago</button>
         </template>
         <dl v-else class="cuenta grande">
           <div><dt>Turno</dt><dd>$ {{ Number(mujerPago?.valorTurno || 0).toLocaleString('es-CO') }}</dd></div>
@@ -407,8 +408,12 @@ const textoRato = (rato) => {
 const totalDe = (turno) =>
   Number(turno.valor_turno || 0) + Number(valorShow(turno)) + Number(valorTragoDe(turno)) + Number(valorCorona(turno)) + valorRatos(turno)
 
-// Puntos de miles en las cifras que se escriben
-const conPuntos = (n) => Number(n) ? Number(n).toLocaleString('es-CO') : ''
+const conPuntos = (n) => {
+  if (n === '' || n === null || n === undefined) return ''
+  const numero = Number(n)
+  if (!Number.isFinite(numero)) return ''
+  return numero.toLocaleString('es-CO')
+}
 const leerCifra = (e) => {
   const numero = Number(e.target.value.replace(/\D/g, ''))
   e.target.value = conPuntos(numero)
@@ -664,17 +669,35 @@ const siguienteCoronitas = async () => {
   }
   errorPago.value = ''
   if (cantidad > 0 && !await confirmar({ icono: '🍺', titulo: '¿Confirmas las coronitas?', texto: `${cantidad} coronita(s) para ${mujerPago.value.nombre}: ${pesos(cantidad * 5000)}. Se guardan al pagar.`, boton: 'Sí, son correctas' })) return
+  if (Number(tragoDisponible.value || 0) <= 0) {
+    valorTrago.value = 0
+    pasoPago.value = 3
+    return
+  }
   pasoPago.value = 2
 }
 
+const sinTrago = () => {
+  valorTrago.value = 0
+  errorPago.value = ''
+  pasoPago.value = 3
+}
+
 const siguienteTrago = async () => {
-  const valor = Number(valorTrago.value) || 0
+  const disponible = Number(tragoDisponible.value || 0)
+  let valor = Number(valorTrago.value) || 0
+  if (disponible <= 0) {
+    valorTrago.value = 0
+    errorPago.value = ''
+    pasoPago.value = 3
+    return
+  }
   if (valor < 0) {
     errorPago.value = 'El valor no puede ser negativo.'
     return
   }
-  if (valor > Number(tragoDisponible.value || 0)) {
-    errorPago.value = `Solo hay $ ${Number(tragoDisponible.value).toLocaleString('es-CO')} disponibles.`
+  if (valor > disponible) {
+    errorPago.value = `Solo hay $ ${disponible.toLocaleString('es-CO')} disponibles.`
     return
   }
   errorPago.value = ''
@@ -781,7 +804,6 @@ onMounted(async () => {
   listo.value = true
 })
 </script>
-
 <style scoped>
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap');
 .pm { --negro: #000; --panel: #17171a; --borde: #303036; --gris: #a8a8b0; --rosa: #ff4f9a; --blanco: #fff;

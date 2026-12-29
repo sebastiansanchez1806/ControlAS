@@ -335,8 +335,8 @@ class VentaDetalle(Base):
     fecha = Column(DateTime(timezone=True), default=lambda: datetime.now(COLOMBIA_TZ))
     mesero_id = Column(Integer, ForeignKey("meseros.id"), nullable=True)
     mesero_nombre = Column(String(100), nullable=True)
+    origen = Column(String(20), nullable=True)
     turno = relationship("TurnoVenta", back_populates="ventas")
-
 
 class GastoTurno(Base):
     __tablename__ = "gastos_turno"
