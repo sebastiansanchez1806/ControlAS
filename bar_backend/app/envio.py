@@ -5,9 +5,7 @@ import os
 import smtplib
 import sys
 import traceback
-from email.mime.application import MIMEApplication
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+from email.message import EmailMessage
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,15 +24,19 @@ def send_email(to_email, subject, html_content, adjuntos=None):
         print(f"❌ Correo no enviado: faltan EMAIL_USER / EMAIL_PASS en app/correo.env o destinatario ({to_email})")
         return False
 
-    msg = MIMEMultipart("mixed")
+    msg = EmailMessage()
     msg["From"] = usuario
     msg["To"] = to_email
     msg["Subject"] = subject
-    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    msg.set_content("Tu correo no muestra HTML. Ábrelo en Gmail.")
+    msg.add_alternative(html_content or "", subtype="html")
     for nombre, texto in adjuntos or []:
-        parte = MIMEApplication(texto.encode("utf-8-sig"), Name=nombre)
-        parte.add_header("Content-Disposition", "attachment", filename=nombre)
-        msg.attach(parte)
+        msg.add_attachment(
+            (texto or "").encode("utf-8-sig"),
+            maintype="text",
+            subtype="csv",
+            filename=nombre,
+        )
 
     try:
         with smtplib.SMTP(host, puerto, timeout=30) as server:
