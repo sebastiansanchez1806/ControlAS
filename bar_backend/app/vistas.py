@@ -2833,7 +2833,6 @@ def _es_media_o_botella(nombre):
 def _es_agua_nombre(nombre):
     partes = _partes_nombre(nombre)
     return "agua" in partes
-
 def sincronizar_agua_turno(db, turno):
     productos = db.query(modelos.Producto).filter(
         modelos.Producto.bar_id == turno.bar_id
@@ -2859,11 +2858,7 @@ def sincronizar_agua_turno(db, turno):
     )
 
     if unidades_bebida == 0:
-        return (
-            "Backend agua-v3 activo. "
-            f"En este turno no reconocí medias ni botellas. "
-            f"Lo vendido se llama: {', '.join(vendidos) or 'nada'}."
-        )
+        return None
 
     if not agua:
         return (
@@ -2914,11 +2909,13 @@ def sincronizar_agua_turno(db, turno):
     db.commit()
     db.expire(turno)
 
-    avisos.append(
-        f"Gasto Agua = {unidades_bebida} × {int(precio)} = {int(precio_gasto)}. "
-        f"Producto: {agua.nombre}."
-    )
-    return " ".join(avisos)
+    if faltan > 0:
+        avisos.append(
+            f"Gasto Agua = {unidades_bebida} × {int(precio)} = {int(precio_gasto)}. "
+            f"Producto: {agua.nombre}."
+        )
+        return " ".join(avisos)
+    return None
 
 
 def valor_turno_por_hora(momento=None):
@@ -3032,13 +3029,11 @@ def sincronizar_gasto_turnos_mujeres(db, turno):
     db.commit()
     db.refresh(gasto)
     return gasto
-
 @router.post("/venta_1x1/iniciar_turno")
 def iniciar_turno(payload: dict, db: Session = Depends(get_db)):
     _cerrar_turnos_viejos(db, payload["bar_id"])
     existente = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == payload["bar_id"],
-        modelos.TurnoVenta.administrador_id == payload["administrador_id"],
         modelos.TurnoVenta.estado == "abierto",
     ).order_by(modelos.TurnoVenta.id.desc()).first()
     if existente:
@@ -3054,6 +3049,7 @@ def iniciar_turno(payload: dict, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(turno)
     return {"turno_id": turno.id}
+
 @router.post("/venta_1x1/registrar_venta")
 def registrar_venta(payload: dict, db: Session = Depends(get_db)):
     turno = db.query(modelos.TurnoVenta).filter(
@@ -3289,34 +3285,53 @@ def cerrar_turno(payload: dict, db: Session = Depends(get_db)):
 @router.get("/venta_1x1/ping")
 def ping_venta_1x1():
     return {"ok": True, "version": "agua-v3", "mensaje": "Backend nuevo de agua está activo"}
-
 @router.get("/venta_1x1/turno_abierto/{bar_id}/{administrador_id}")
 def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depends(get_db)):
     _cerrar_turnos_viejos(db, bar_id)
-    turno = db.query(modelos.TurnoVenta).filter(
+    abiertos = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == bar_id,
-        modelos.TurnoVenta.administrador_id == administrador_id,
-        modelos.TurnoVenta.estado == "abierto"
-    ).order_by(modelos.TurnoVenta.id.desc()).first()
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoVenta.id.desc()).all()
+    if not abiertos:
+        return {"existe": False, "version": "agua-v3"}
 
-    if not turno:
-        return {"existe": False, "version": "agua-v3", "aviso": "No hay turno abierto. Backend agua-v3 activo."}
+    turno = abiertos[0]
     aviso = sincronizar_agua_turno(db, turno)
     sincronizar_gasto_turnos_mujeres(db, turno)
     sincronizar_gasto_shows(db, turno)
     sincronizar_gasto_coronitas(db, turno)
     sincronizar_gasto_trago(db, turno)
-    db.expire(turno)
-    db.refresh(turno)
 
+    abiertos = db.query(modelos.TurnoVenta).filter(
+        modelos.TurnoVenta.bar_id == bar_id,
+        modelos.TurnoVenta.estado == "abierto",
+    ).order_by(modelos.TurnoVenta.id.desc()).all()
+    if not abiertos:
+        return {"existe": False, "version": "agua-v3"}
+    turno = abiertos[0]
+    ids = [item.id for item in abiertos]
+    ventas = db.query(modelos.VentaDetalle).filter(
+        modelos.VentaDetalle.turno_id.in_(ids)
+    ).order_by(modelos.VentaDetalle.id.asc()).all()
+    gastos = db.query(modelos.GastoTurno).filter(
+        modelos.GastoTurno.turno_id.in_(ids)
+    ).all()
+    mujeres = db.query(modelos.TurnoMujer).options(
+        joinedload(modelos.TurnoMujer.mujer)
+    ).filter(
+        modelos.TurnoMujer.turno_venta_id.in_(ids),
+        modelos.TurnoMujer.estado == "activo",
+    ).order_by(modelos.TurnoMujer.hora_entrada.asc()).all()
+    inicios = [item.fecha_inicio for item in abiertos if item.fecha_inicio]
+    inicio = min(inicios) if inicios else turno.fecha_inicio
     return {
         "existe": True,
         "version": "agua-v3",
         "aviso": aviso,
         "turno_id": turno.id,
-        "fecha_inicio": turno.fecha_inicio.isoformat() if turno.fecha_inicio else None,
-        "total_efectivo": turno.total_efectivo or 0,
-        "total_transferencia": turno.total_transferencia or 0,
+        "fecha_inicio": inicio.isoformat() if inicio else None,
+        "total_efectivo": sum((item.total_efectivo or 0) for item in abiertos),
+        "total_transferencia": sum((item.total_transferencia or 0) for item in abiertos),
         "ventas": [
             {
                 "id": v.id,
@@ -3329,15 +3344,13 @@ def obtener_turno_abierto(bar_id: int, administrador_id: int, db: Session = Depe
                 "fecha": v.fecha.isoformat() if v.fecha else None,
                 "mesero_nombre": v.mesero_nombre,
                 "mesero_id": v.mesero_id,
-            } for v in turno.ventas
+            } for v in ventas
         ],
         "gastos": [
             {"id": g.id, "concepto": g.concepto, "precio": g.precio}
-            for g in turno.gastos
+            for g in gastos
         ],
-        "turnos_mujeres": _serializar_turnos_mujeres(
-            turnos_mujeres_de(db, turno.id, solo_activos=True)
-        )
+        "turnos_mujeres": _serializar_turnos_mujeres(mujeres)
     }
 @router.post("/venta_1x1/agregar_gasto")
 def agregar_gasto_turno(payload: dict, db: Session = Depends(get_db)):
@@ -3575,7 +3588,6 @@ def crear_turno_mujer(payload: dict, db: Session = Depends(get_db)):
 
     turno_venta = db.query(modelos.TurnoVenta).filter(
         modelos.TurnoVenta.bar_id == bar_id,
-        modelos.TurnoVenta.administrador_id == administrador_id,
         modelos.TurnoVenta.estado == "abierto"
     ).order_by(modelos.TurnoVenta.id.desc()).first()
 
